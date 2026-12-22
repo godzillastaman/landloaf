@@ -2,6 +2,25 @@
   "name": "landloaf",
   "version": "0.0.1",
   "description": "Bake a real place into a small 3D terrain file. No API key, no terrain requests at view time.",
+  "keywords": [
+    "terrain",
+    "dem",
+    "elevation",
+    "three",
+    "threejs",
+    "3d",
+    "contour",
+    "topography",
+    "map",
+    "cli"
+  ],
+  "homepage": "https://github.com/godzillastaman/landloaf#readme",
+  "bugs": "https://github.com/godzillastaman/landloaf/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/godzillastaman/landloaf.git"
+  },
+  "author": "godzillastaman",
   "license": "MIT",
   "type": "module",
   "bin": {
@@ -37,7 +56,9 @@
     "build": "tsdown",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "demo": "node demo/build.mjs"
+    "demo": "node demo/build.mjs",
+    "prepare": "tsdown",
+    "prepublishOnly": "npm run typecheck && npm test"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

@@ -1,6 +1,16 @@
-# landloaf (working name)
+# landloaf
 
 Bake a real place into a small 3D terrain file. No API key. No terrain requests when someone views it.
+
+## Install
+
+```sh
+npm install landloaf three
+```
+
+`three` is only needed for the viewer.
+
+## Bake
 
 ```sh
 npx landloaf --center 38.6974,141.1351 --size 7km --name naganuma
@@ -117,6 +127,15 @@ You can add your own source: implement `ElevationSource` (one `sample()` functio
 ## Requirements
 
 Node.js 22 or later.
+
+## Development
+
+```sh
+npm ci
+npm run typecheck
+npm test
+npm run build
+```
 
 ## Status
 
