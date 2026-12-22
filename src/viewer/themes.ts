@@ -1,4 +1,5 @@
 import { Color } from 'three';
+import type { GeologyClass } from '../types.js';
 
 /** A hex string such as `#ffb400`, or a three.js `Color`. */
 export type ColorValue = string | Color;
@@ -153,3 +154,14 @@ export function getTheme(theme: ThemeId | Theme): Theme {
   if (!found) throw new Error(`Unknown theme "${theme}". Use one of: ${Object.keys(THEMES).join(', ')}.`);
   return found;
 }
+
+/** Side colours for baked geology, after the habit of geological maps. `unknown` keeps the theme's side. */
+export const GEOLOGY_COLORS: Record<Exclude<GeologyClass, 'unknown'>, string> = {
+  limestone: '#7fa9c4',
+  sedimentary: '#c29a5b',
+  sediment: '#d8cc8e',
+  volcanic: '#9c4f43',
+  plutonic: '#c9878a',
+  metamorphic: '#7e6798',
+  mixed: '#8b8478',
+};

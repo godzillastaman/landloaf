@@ -91,7 +91,14 @@ function describe(p: Place, v: Viewer): void {
   ];
   if (v.terrain.autoWaterLevelM !== null) parts.push(`water at ${v.terrain.autoWaterLevelM.toFixed(0)} m`);
   facts.textContent = parts.join(' · ');
-  credits.textContent = `${t.source.label}. ${t.source.attribution}`;
+  credits.textContent = `${t.source.label}. ${t.source.attribution}` + (t.geology ? ` ${t.geology.attribution}` : '');
+}
+
+/** The words and buttons follow the picture, so a light theme stays readable. */
+function paintPage(v: Viewer): void {
+  const { r, g, b } = v.terrain.background;
+  // the colour is linear: 0.2 is about the middle grey of a screen
+  document.documentElement.toggleAttribute('data-light', 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.2);
 }
 
 function mount(): void {
@@ -102,12 +109,13 @@ function mount(): void {
     theme: currentTheme(),
     color,
     contours,
-    water: state.water ? 'auto' : false,
+    water: state.water ? (p.data.hints.water ?? 'auto') : false,
     exaggeration: state.exaggeration ?? undefined,
     autoRotate: state.rotate,
     preserveDrawingBuffer: params.get('shot') === '1',
   });
   describe(p, viewer);
+  paintPage(viewer);
   slider.value = String(viewer.terrain.exaggeration);
   exValue.textContent = `×${viewer.terrain.exaggeration}`;
   const hasWater = viewer.terrain.autoWaterLevelM !== null;
@@ -124,8 +132,9 @@ function update(): void {
     theme: currentTheme(),
     color,
     contours,
-    water: state.water ? 'auto' : false,
+    water: state.water ? (state.place.data.hints.water ?? 'auto') : false,
   });
+  paintPage(viewer);
 }
 
 const refreshPlaces = buttons(

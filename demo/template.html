@@ -7,6 +7,7 @@
 <style>
   :root { color-scheme: dark; --bg: #0b0d0f; --line: #2a3238; --text: #e8edf0; --dim: #9aa6ad; --accent: #ffb400; }
   * { box-sizing: border-box; }
+  :root[data-light] { color-scheme: light; --bg: #f4f6f8; --line: #cfd6dc; --text: #14181b; --dim: #56626a; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
   #stage { position: fixed; inset: 0 0 var(--ui, 96px) 0; }
   header { position: fixed; left: 20px; top: 16px; max-width: min(520px, calc(100vw - 40px)); pointer-events: none; }

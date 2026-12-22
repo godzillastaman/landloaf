@@ -12,6 +12,9 @@ export interface MountOptions extends TerrainOptions {
   preserveDrawingBuffer?: boolean;
 }
 
+/** Room left around the terrain when it is first shown. */
+const FIT_MARGIN = 1.05;
+
 export interface Viewer {
   terrain: TerrainHandle;
   renderer: THREE.WebGLRenderer;
@@ -46,13 +49,13 @@ export function mountTerrain(container: HTMLElement, terrain: BakedTerrain, opti
   scene.background = options.background ? new THREE.Color(options.background) : handle.background;
   scene.add(handle.object);
 
-  const { width, depth, height } = handle.size;
+  const { width, depth, floorY, topY } = handle.size;
   const base = Math.max(width, depth);
   const camera = new THREE.PerspectiveCamera(35, 1, base * 0.005, base * 30);
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.autoRotate = options.autoRotate ?? false;
-  controls.target.set(0, height * 0.3, 0);
+  controls.target.set(0, (floorY + topY) / 2, 0);
 
   const resize = (): void => {
     const w = Math.max(1, container.clientWidth);
@@ -62,9 +65,25 @@ export function mountTerrain(container: HTMLElement, terrain: BakedTerrain, opti
     camera.updateProjectionMatrix();
   };
   resize();
-  // a narrow screen needs to stand farther back to fit the area
-  const fit = Math.max(1, 1.55 / camera.aspect);
-  camera.position.set(0.18 * base * fit, 1.25 * base * fit + height * 0.5, 0.92 * base * fit);
+
+  // stand just far enough back for every corner of the loaf, sides included
+  const away = new THREE.Vector3(0.18, 1.25, 0.92).normalize();
+  const right = new THREE.Vector3(0, 1, 0).cross(away).normalize();
+  const up = away.clone().cross(right);
+  const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+  const tanH = tanV * camera.aspect;
+  let distance = 0;
+  const corner = new THREE.Vector3();
+  for (const x of [-width / 2, width / 2]) {
+    for (const y of [floorY, topY]) {
+      for (const z of [-depth / 2, depth / 2]) {
+        corner.set(x, y, z).sub(controls.target);
+        const needed = Math.max(Math.abs(corner.dot(right)) / tanH, Math.abs(corner.dot(up)) / tanV);
+        distance = Math.max(distance, needed + corner.dot(away));
+      }
+    }
+  }
+  camera.position.copy(controls.target).addScaledVector(away, distance * FIT_MARGIN);
   controls.update();
 
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null;

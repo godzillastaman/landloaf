@@ -33,6 +33,24 @@ export class NoCoverageError extends Error {
   }
 }
 
+export type GeologyClass =
+  | 'limestone'
+  | 'sedimentary'
+  | 'sediment'
+  | 'volcanic'
+  | 'plutonic'
+  | 'metamorphic'
+  | 'mixed'
+  | 'unknown';
+
+/** Rock at the surface along the edge of the area. */
+export interface BakedGeology {
+  /** Show this wherever you credit your data. */
+  attribution: string;
+  /** Equal parts of the four sides, clockwise from the north-west corner. */
+  edge: GeologyClass[];
+}
+
 export interface BakedTerrain {
   /** File format version. */
   version: 1;
@@ -57,6 +75,8 @@ export interface BakedTerrain {
   unitM: number;
   /** Row by row from the north-west corner. */
   heights: number[];
+  /** Only when baked with `--geology`. */
+  geology?: BakedGeology;
   /** Starting values for a viewer. Not part of the data. */
   hints: {
     exaggeration: number;

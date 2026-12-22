@@ -13,7 +13,7 @@ This writes `naganuma.json`: a grid of heights plus where the data came from. A 
 - `--bounds S,W,N,E` (degrees), or
 - `--center LAT,LON --size 7km`. Lengths need a unit (`500m`, `7km`); a bare number is refused.
 
-Other options: `--cells` (16–512, default 128), `--unit` (height step in metres), `--base sea` or `--base 500` (where the sides of the block end), `--water sea|none|6` (whether to draw water, and where), `--name`, `--out`, `--source glo30|terrain-tiles`.
+Other options: `--cells` (16–512, default 128), `--unit` (height step in metres), `--base sea` or `--base 500` (where the sides of the block end), `--water sea|none|6` (whether to draw water, and where), `--geology` (see below), `--name`, `--out`, `--source glo30|terrain-tiles`.
 
 ## File size
 
@@ -39,6 +39,31 @@ Two free sources, picked automatically and recorded in the file:
 | AWS Terrain Tiles | sea, wide areas, and places GLO-30 does not publish |
 
 Each file carries the attribution text you must show. Copernicus asks you to pass its notice on to your users.
+
+## Surface geology
+
+`--geology` also records what rock is at the surface along the four edges, and the viewer colours the sides of the block with it. The block gets thicker so the colours can be read. Nothing else on screen changes, and files baked without it look as before (`geology: false` turns it off in the viewer).
+
+| Colour | Class |
+| --- | --- |
+| blue | limestone and dolomite |
+| tan | sandstone, mudstone and other sedimentary rock |
+| pale yellow | loose sediment: alluvium, sand, clay, peat |
+| brick | volcanic rock |
+| rose | granite and other plutonic rock |
+| violet | metamorphic rock |
+| grey-brown | sedimentary and volcanic rock mapped together |
+| theme's side colour | not mapped, or not recognised |
+
+The screen has no legend. If your users need one, the colours are in `GEOLOGY_COLORS`.
+
+- This is the rock **at the surface**. It is not a cross-section, not layers underground and not soil: the same colour runs from top to bottom.
+- The data is [Macrostrat](https://macrostrat.org) (CC BY 4.0). Baking asks it 64 times, once per point on the edge.
+- Detail depends on the place. Some areas have only a world-scale map (Everest is one rock all round); open ocean has nothing.
+
+### Attribution
+
+If you use `--geology`, add `geology.attribution` from the baked file to your site's credits or policy page. It names Macrostrat and the original maps.
 
 ## Viewer
 
@@ -77,7 +102,7 @@ Drawing the route itself is not part of landloaf yet.
 - GLO-30 is noisy over open water (about ±1 m). With a strong vertical exaggeration a lake can look speckled.
 - Needs WebGL 2. The GLSL material does not run on the WebGPU renderer yet.
 
-To try it: `npm run demo` writes `demo/dist/index.html`, one file with five baked places inside. Open it by double-click.
+To try it: `npm run demo` writes `demo/dist/index.html`, one file with six baked places inside. Open it by double-click.
 
 ## Where it does not work
 

@@ -10,6 +10,7 @@ export interface CliPlan {
   unitM?: number;
   baseM?: number;
   water?: number | false;
+  geology?: boolean;
   out: string;
 }
 
@@ -24,6 +25,7 @@ Options:
   --unit M       height step in metres (default: 0.1 if the area spans under 120 m, else 1)
   --base WHERE   where the sides end: sea, or a height in metres (default: just under the lowest point)
   --water WHAT   sea, none, or a level in metres (default: the viewer decides)
+  --geology      also record the surface geology along the edge (from Macrostrat)
   --name NAME    name stored in the file (default: terrain)
   --out FILE     output file (default: NAME.json)
   --source ID    glo30 or terrain-tiles (default: chosen automatically)
@@ -48,6 +50,7 @@ export function resolveArgs(argv: string[]): CliPlan | 'help' | 'version' {
       unit: { type: 'string' },
       base: { type: 'string' },
       water: { type: 'string' },
+      geology: { type: 'boolean' },
       name: { type: 'string' },
       out: { type: 'string', short: 'o' },
       source: { type: 'string' },
@@ -93,5 +96,5 @@ export function resolveArgs(argv: string[]): CliPlan | 'help' | 'version' {
     source = values.source;
   }
 
-  return { bounds, cells, name, source, unitM, baseM, water, out: values.out ?? `${name}.json` };
+  return { bounds, cells, name, source, unitM, baseM, water, geology: values.geology, out: values.out ?? `${name}.json` };
 }

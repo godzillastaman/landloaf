@@ -2,6 +2,7 @@ export { createTerrain, type ContourOptions, type TerrainHandle, type TerrainOpt
 export { mountTerrain, type MountOptions, type Viewer } from './mount.js';
 export {
   THEMES,
+  GEOLOGY_COLORS,
   getTheme,
   surfaceTheme,
   type ColorValue,

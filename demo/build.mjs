@@ -9,6 +9,7 @@ const root = new URL('..', import.meta.url);
 const here = (p) => new URL(p, root);
 
 const PLACES = [
+  { id: 'phillip-island', title: 'Phillip Island', subtitle: 'Victoria, Australia. A coast, with the sea drawn in.', theme: 'frost' },
   { id: 'naganuma', title: 'Naganuma', subtitle: 'Miyagi, Japan. A reservoir with a flat surface.', theme: 'shore' },
   { id: 'fuji', title: 'Mount Fuji', subtitle: 'Japan. A single cone from sea-level plains.', theme: 'sunset' },
   { id: 'grand-canyon', title: 'Grand Canyon', subtitle: 'Arizona, USA. A mile of cut rock.', theme: 'canyon' },

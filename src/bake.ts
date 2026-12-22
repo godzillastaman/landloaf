@@ -1,3 +1,4 @@
+import { fetchGeology } from './geology.js';
 import { chooseSource, type Sources } from './choose.js';
 import { SAMPLES_PER_POINT, makeGrid } from './grid.js';
 import { createHttp, type Http } from './http.js';
@@ -18,6 +19,8 @@ export interface BakeOptions {
   baseM?: number;
   /** Water level in metres (0 is sea level), or `false` for none. Default: left to the viewer. */
   water?: number | false;
+  /** Also record the surface geology along the edge (from Macrostrat). Default false. */
+  geology?: boolean;
   /** Skip the automatic choice. */
   source?: SourceId;
   http?: Http;
@@ -70,8 +73,11 @@ export async function bake(options: BakeOptions): Promise<BakedTerrain> {
   const longM = Math.max(grid.widthM, grid.depthM);
   const source = sources[id];
 
+  const geology = options.geology ? await fetchGeology(bounds, http) : undefined;
+
   return {
     version: 1,
+    ...(geology ? { geology } : {}),
     name: options.name ?? 'terrain',
     source: { id, label: source.label, reason, attribution: source.attribution },
     bounds,

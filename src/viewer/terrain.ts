@@ -12,7 +12,7 @@ import {
   heightAtScene,
   sceneProjection,
 } from './surface.js';
-import { type ColorValue, type Theme, type ThemeId, type ThemeStop, getTheme } from './themes.js';
+import { type ColorValue, type Theme, type ThemeId, type ThemeStop, getTheme, GEOLOGY_COLORS } from './themes.js';
 import { detectWater, lakeMask, seaMask } from './water.js';
 
 export interface ContourOptions {
@@ -51,7 +51,9 @@ export interface TerrainOptions extends PlacementOptions {
    * `baseThickness` under the lowest point. Default: the file's `hints.baseM`, if any.
    */
   baseM?: number;
-  /** How far the sides reach under the lowest point, in scene units. Default 1.5. */
+  /** Colour the sides by the file's geology, if it has any. Default true. */
+  geology?: boolean;
+  /** How far the sides reach under the lowest point, in scene units. Default 1.5, or 6 with geology. */
   baseThickness?: number;
   /** Height in metres that sits at y = 0 and starts the colour ramp. Default: the lowest point. */
   zeroM?: number;
@@ -73,8 +75,11 @@ export interface TerrainOptions extends PlacementOptions {
 export interface TerrainHandle {
   /** Add this to your scene. */
   object: THREE.Group;
-  /** Scene size of the area. `height` is from the lowest to the highest point. */
-  size: { width: number; depth: number; height: number };
+  /**
+   * Scene size of the area. `height` is from the lowest to the highest point;
+   * `floorY` and `topY` are where the sides end and the highest point is.
+   */
+  size: { width: number; depth: number; height: number; floorY: number; topY: number };
   /** The theme's page colour. The same object is kept up to date. */
   readonly background: THREE.Color;
   readonly waterLevelM: number | null;
@@ -100,6 +105,8 @@ const AZIMUTH = (315 * Math.PI) / 180;
 const ALTITUDE = (45 * Math.PI) / 180;
 const SHADE = { exaggeration: 2.5, min: 0.55, max: 1.35 };
 const BASE_THICKNESS = 1.5;
+/** Thicker when the sides carry geology, or the colours would be a hairline. */
+const GEOLOGY_THICKNESS = 6;
 const UPSAMPLE = 3;
 const LINE_SHADOW = { width: 5, blur: 1.6 };
 /** Scene units the water sits above the ground it covers, so the two do not flicker. */
@@ -262,8 +269,9 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
     // sides: from the edge of the surface down to a flat bottom
     const floorM = contourOptions(opts).floorM;
     const lowest = Math.min(surface.minM, floorM === undefined ? Infinity : floorM - zeroM);
+    const rocks = opts.geology !== false && isBaked(source) ? source.geology?.edge : undefined;
     const baseM = opts.baseM ?? (isBaked(source) ? source.hints.baseM : undefined);
-    const underLowest = lowest * grid.yPerM - (opts.baseThickness ?? BASE_THICKNESS);
+    const underLowest = lowest * grid.yPerM - (opts.baseThickness ?? (rocks ? GEOLOGY_THICKNESS : BASE_THICKNESS));
     const baseY = baseM === undefined ? underLowest : Math.min((baseM - zeroM) * grid.yPerM, underLowest);
     const edge: number[] = [];
     for (let c = 0; c < cols; c++) edge.push(c);
@@ -285,7 +293,13 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       const g = track(new THREE.BufferGeometry());
       g.setAttribute('position', new THREE.BufferAttribute(sidePositions.slice(), 3));
       g.setIndex(index);
-      const mesh = new THREE.Mesh(g, track(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })));
+      // one colour per panel, so the borders between rocks stay sharp
+      const shape = rocks ? track(g.toNonIndexed()) : g;
+      if (rocks) shape.setAttribute('color', new THREE.BufferAttribute(new Float32Array(index.length * 3), 3));
+      const mesh = new THREE.Mesh(
+        shape,
+        track(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, vertexColors: rocks !== undefined })),
+      );
       mesh.renderOrder = -10;
       group.add(mesh);
       return mesh;
@@ -369,12 +383,14 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       grid,
       surface,
       zeroM,
+      baseY,
       material,
       sides,
       floor,
       water,
       levelM,
       lake: lake !== undefined,
+      rocks,
       dispose() {
         object.remove(group);
         for (const item of disposables) item.dispose();
@@ -441,11 +457,23 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
     for (const [name, value] of Object.entries(values)) material.uniforms[name].value = value;
 
     const solid = Math.min(1, appear * 1.6);
+    const hidden = 1 - solid * (1 - fade);
+    const shaded = (value: ColorValue, level: number): THREE.Color =>
+      toColor(value).multiplyScalar(level).lerp(background, hidden);
     sides.forEach((mesh, s) => {
-      mesh.material.color
-        .copy(toColor(theme.side))
-        .multiplyScalar(SIDE_LEVELS[s])
-        .lerp(background, 1 - solid * (1 - fade));
+      const { rocks } = built;
+      if (!rocks) mesh.material.color.copy(shaded(theme.side, SIDE_LEVELS[s]));
+      else {
+        const colors = mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
+        const panels = colors.count / 6;
+        const perSide = rocks.length / 4;
+        for (let panel = 0; panel < panels; panel++) {
+          const rock = rocks[s * perSide + Math.floor(((panel + 0.5) / panels) * perSide)];
+          const c = shaded(rock === 'unknown' ? theme.side : GEOLOGY_COLORS[rock], SIDE_LEVELS[s]);
+          for (let v = 0; v < 6; v++) colors.setXYZ(panel * 6 + v, c.r, c.g, c.b);
+        }
+        colors.needsUpdate = true;
+      }
       // a camera outside the block must not have a side in front of the ground
       mesh.visible = fade < 1;
     });
@@ -464,11 +492,13 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
     object.visible = appear > 0;
   }
 
-  const size = { width: 0, depth: 0, height: 0 };
+  const size = { width: 0, depth: 0, height: 0, floorY: 0, topY: 0 };
   const measure = (): void => {
     size.width = (built.grid.cols - 1) * built.grid.cellX;
     size.depth = (built.grid.rows - 1) * built.grid.cellZ;
     size.height = (built.surface.maxM - built.surface.minM) * built.grid.yPerM;
+    size.floorY = built.baseY;
+    size.topY = (built.surface.maxM - built.zeroM) * built.grid.yPerM;
   };
   measure();
   paint();
@@ -479,7 +509,7 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
   };
 
   /** Options that change the geometry, not only the paint. */
-  const SHAPE = ['exaggeration', 'yPerM', 'widthUnits', 'toScene', 'zeroM', 'line', 'light', 'overlayOnTop', 'water', 'waterExtent', 'baseThickness', 'baseM'] as const;
+  const SHAPE = ['exaggeration', 'yPerM', 'widthUnits', 'toScene', 'zeroM', 'line', 'light', 'overlayOnTop', 'water', 'waterExtent', 'baseThickness', 'baseM', 'geology'] as const;
 
   return {
     object,
