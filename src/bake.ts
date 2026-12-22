@@ -1,0 +1,79 @@
+import { chooseSource, type Sources } from './choose.js';
+import { makeGrid } from './grid.js';
+import { createHttp, type Http } from './http.js';
+import { createGlo30 } from './sources/glo30.js';
+import { createTerrainTiles } from './sources/terrain-tiles.js';
+import { NoCoverageError, type BakedTerrain, type Bounds, type SourceId } from './types.js';
+import { chooseContourStepM } from './viewer/contour.js';
+import { validateBounds } from './units.js';
+
+export interface BakeOptions {
+  bounds: Bounds;
+  /** Cells along the longer side. 16 to 512. Default 128. */
+  cells?: number;
+  name?: string;
+  /** Skip the automatic choice. */
+  source?: SourceId;
+  http?: Http;
+  /** Replace the built-in sources (for tests, or your own). */
+  sources?: Sources;
+}
+
+export async function bake(options: BakeOptions): Promise<BakedTerrain> {
+  const bounds = validateBounds(options.bounds);
+  const cells = options.cells ?? 128;
+  if (!(Number.isInteger(cells) && cells >= 16 && cells <= 512)) throw new Error('cells must be an integer from 16 to 512.');
+  const http = options.http ?? createHttp();
+  const sources = options.sources ?? { glo30: createGlo30(http), 'terrain-tiles': createTerrainTiles(http) };
+
+  let { id, reason } = await chooseSource(bounds, sources, options.source);
+  const grid = makeGrid(bounds, cells);
+  const ctx = { spacingM: grid.cellM / 2, midLat: grid.midLat };
+  let values: Float32Array;
+  try {
+    values = await sources[id].sample(grid.points, ctx);
+  } catch (e) {
+    // GLO-30 has no tile here (sea, or a country that is not public). Fall back unless the user forced it.
+    if (!(e instanceof NoCoverageError) || options.source) throw e;
+    id = 'terrain-tiles';
+    reason = 'GLO-30 has no data here';
+    values = await sources[id].sample(grid.points, ctx);
+  }
+
+  // Average the four sub-samples of each grid point.
+  const meters = new Float32Array(grid.cols * grid.rows);
+  for (let i = 0; i < meters.length; i++)
+    meters[i] = (values[i * 4]! + values[i * 4 + 1]! + values[i * 4 + 2]! + values[i * 4 + 3]!) / 4;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const m of meters) {
+    if (m < lo) lo = m;
+    if (m > hi) hi = m;
+  }
+  // Flat areas keep tenths of a metre; mountains do not need them.
+  const unitM = hi - lo < 120 ? 0.1 : 1;
+  const minM = Math.round(Math.floor(lo / unitM) * unitM * 10) / 10;
+  const maxM = Math.round(Math.ceil(hi / unitM) * unitM * 10) / 10;
+  const range = Math.max(maxM - minM, 1);
+  const longM = Math.max(grid.widthM, grid.depthM);
+  const source = sources[id];
+
+  return {
+    version: 1,
+    name: options.name ?? 'terrain',
+    source: { id, label: source.label, reason, attribution: source.attribution },
+    bounds,
+    widthM: Math.round(grid.widthM),
+    depthM: Math.round(grid.depthM),
+    cols: grid.cols,
+    rows: grid.rows,
+    minM,
+    maxM,
+    unitM,
+    heights: Array.from(meters, (m) => Math.round((m - minM) / unitM)),
+    hints: {
+      exaggeration: Math.round(Math.min(30, Math.max(1, (0.1 * longM) / range)) * 2) / 2,
+      contourStepM: chooseContourStepM(range, 20),
+    },
+  };
+}

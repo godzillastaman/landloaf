@@ -1,0 +1,51 @@
+{
+  "name": "landloaf",
+  "version": "0.0.1",
+  "description": "Bake a real place into a small 3D terrain file. No API key, no terrain requests at view time.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "landloaf": "./dist/cli.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./viewer": {
+      "types": "./dist/viewer.d.mts",
+      "default": "./dist/viewer.mjs"
+    }
+  },
+  "peerDependencies": {
+    "three": ">=0.170.0"
+  },
+  "peerDependenciesMeta": {
+    "three": {
+      "optional": true
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "demo": "node demo/build.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "0.186.0",
+    "esbuild": "0.28.2",
+    "three": "0.186.1",
+    "tsdown": "^0.23.10",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
