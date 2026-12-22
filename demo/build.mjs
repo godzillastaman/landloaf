@@ -2,6 +2,7 @@
 // Run `npm run demo`. The places in demo/data were made with the CLI (see demo/README.md).
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
+import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
 const root = new URL('..', import.meta.url);
@@ -11,8 +12,8 @@ const PLACES = [
   { id: 'naganuma', title: 'Naganuma', subtitle: 'Miyagi, Japan. A reservoir with a flat surface.', theme: 'shore' },
   { id: 'fuji', title: 'Mount Fuji', subtitle: 'Japan. A single cone from sea-level plains.', theme: 'sunset' },
   { id: 'grand-canyon', title: 'Grand Canyon', subtitle: 'Arizona, USA. A mile of cut rock.', theme: 'canyon' },
-  { id: 'everest', title: 'Everest', subtitle: 'Nepal and Tibet. The top of the map.', theme: 'mono' },
-  { id: 'mariana', title: 'Mariana Trench', subtitle: 'Pacific Ocean. Sea floor, with the sea drawn in.', theme: 'rcc' },
+  { id: 'everest', title: 'Everest', subtitle: 'Nepal and Tibet. The top of the map.', theme: 'frost' },
+  { id: 'mariana', title: 'Mariana Trench', subtitle: 'Pacific Ocean. Sea floor, with the sea drawn in.', theme: 'signal' },
 ];
 
 const places = PLACES.map((p) => {
@@ -26,7 +27,7 @@ const places = PLACES.map((p) => {
 });
 
 const bundle = await build({
-  entryPoints: [new URL('demo/main.ts', root).pathname],
+  entryPoints: [fileURLToPath(new URL('demo/main.ts', root))],
   bundle: true,
   format: 'esm',
   platform: 'browser',

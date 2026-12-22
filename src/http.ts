@@ -1,4 +1,4 @@
-const USER_AGENT = 'terrain-bake (+https://github.com/godzillastaman/terrain-bake)';
+const USER_AGENT = 'landloaf (+https://github.com/godzillastaman/landloaf)';
 
 export interface HttpResponse {
   status: number;

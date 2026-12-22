@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { BakedTerrain } from '../src/types.js';
 import { CONTOUR_STEPS_M, chooseContourStepM } from '../src/viewer/contour.js';
-import { buildTerrainArrays } from '../src/viewer/geometry.js';
-import { THEMES, getTheme, parseHex, rampBytes } from '../src/viewer/themes.js';
+import { buildSurface, gridFromBaked, heightAtScene, sampleHeightM } from '../src/viewer/surface.js';
+import { THEMES, getTheme } from '../src/viewer/themes.js';
 import { detectWaterLevelM } from '../src/viewer/water.js';
 
 function terrain(over: Partial<BakedTerrain> & { heights: number[]; cols: number; rows: number }): BakedTerrain {
@@ -22,45 +22,22 @@ function terrain(over: Partial<BakedTerrain> & { heights: number[]; cols: number
 }
 
 describe('themes', () => {
-  it('parses hex colours', () => {
-    expect(parseHex('#ff8000')).toEqual([255, 128, 0]);
-    expect(parseHex('#fa0')).toEqual([255, 170, 0]);
-    expect(() => parseHex('red')).toThrow(/#rgb/);
+  it('rejects an unknown theme name with the valid names', () => {
+    expect(() => getTheme('nope' as never)).toThrow(/frost, paper, signal/);
   });
 
-  it('blends a ramp from the first to the last stop', () => {
-    const px = rampBytes(
-      [
-        { at: 0, color: '#000000' },
-        { at: 1, color: '#ffffff' },
-      ],
-      3,
-    );
-    expect([...px]).toEqual([0, 0, 0, 255, 128, 128, 128, 255, 255, 255, 255, 255]);
-  });
-
-  it('holds the end colours outside the stops', () => {
-    const px = rampBytes(
-      [
-        { at: 0.5, color: '#ff0000' },
-        { at: 0.6, color: '#00ff00' },
-      ],
-      5,
-    );
-    expect([...px.slice(0, 4)]).toEqual([255, 0, 0, 255]);
-    expect([...px.slice(16, 20)]).toEqual([0, 255, 0, 255]);
-  });
-
-  it('every built-in theme has a valid ramp', () => {
+  it('every built-in ramp fits the shader', () => {
     for (const theme of Object.values(THEMES)) {
-      expect(rampBytes(theme.above)).toHaveLength(1024);
-      expect(rampBytes(theme.below)).toHaveLength(1024);
-      parseHex(theme.water);
+      expect(theme.above.length).toBeLessThanOrEqual(8);
+      expect(theme.below.length).toBeLessThanOrEqual(8);
     }
   });
 
-  it('rejects an unknown theme name with the valid names', () => {
-    expect(() => getTheme('nope' as never)).toThrow(/shore, canyon, sunset, rcc, mono/);
+  it('picks the light ratios for a light page', () => {
+    expect(THEMES.paper.lines.opacity).toBe(0.65);
+    expect(THEMES.frost.lines.opacity).toBe(0.5);
+    expect(THEMES.frost.tint).toBe(0);
+    expect(THEMES.signal.tint).toBe(0.2);
   });
 });
 
@@ -108,49 +85,41 @@ describe('water level', () => {
   });
 });
 
-describe('terrain arrays', () => {
+describe('surface', () => {
   const t = terrain({ cols: 3, rows: 2, widthM: 2000, depthM: 1000, minM: 10, maxM: 30, unitM: 1, heights: [0, 5, 20, 3, 0, 10] });
 
-  it('places the area and puts the lowest point at y = 0', () => {
-    const a = buildTerrainArrays(t, { exaggeration: 2 });
-    expect(a.width).toBe(100);
-    expect(a.depth).toBe(50);
-    // north-west corner
-    expect([a.positions[0], a.positions[2]]).toEqual([-50, -25]);
-    // south-east corner is the last point
-    const last = (t.cols * t.rows - 1) * 3;
-    expect([a.positions[last], a.positions[last + 2]]).toEqual([50, 25]);
-    expect(Math.min(...a.heightsM) - t.minM).toBe(0);
+  it('places the area centred on the origin', () => {
+    const g = gridFromBaked(t, { exaggeration: 1 });
+    expect([g.x0, g.z0, g.cellX, g.cellZ]).toEqual([-50, -25, 50, 50]);
+    expect(Array.from(g.heightsM)).toEqual([10, 15, 30, 13, 10, 20]);
+    expect(g.yPerM).toBeCloseTo(100 / 2000, 8);
+  });
+
+  it('follows your own projection', () => {
+    const g = gridFromBaked(t, { toScene: (lat, lon) => ({ x: lon * 10, z: -lat * 4 }), yPerM: 0.2 });
+    expect([g.x0, g.z0, g.cellX, g.cellZ, g.yPerM]).toEqual([0, -4, 5, 4, 0.2]);
+  });
+
+  it('keeps stored values on grid points when smoothing', () => {
+    const g = gridFromBaked(t);
+    expect(sampleHeightM(g, 2, 0)).toBe(30);
+    expect(heightAtScene(g, -50, 25)).toBe(13);
+  });
+
+  it('puts zeroM at y = 0 and faces upwards', () => {
+    const a = buildSurface(gridFromBaked(t), { zeroM: 10, upsample: 1, slopeExaggeration: 2.5 });
+    expect(a.minM).toBe(0);
     expect(a.positions[1]).toBe(0);
-  });
-
-  it('scales height by the exaggeration', () => {
-    const one = buildTerrainArrays(t, { exaggeration: 1 });
-    const two = buildTerrainArrays(t, { exaggeration: 2 });
-    // index 2 is 20 m above the lowest point
-    expect(two.positions[2 * 3 + 1]).toBeCloseTo(one.positions[2 * 3 + 1] * 2, 5);
-    expect(one.yPerM).toBeCloseTo(100 / 2000, 8);
-  });
-
-  it('reads real height as minM + value × unitM', () => {
-    const a = buildTerrainArrays(t, { exaggeration: 1 });
-    expect([...a.heightsM]).toEqual([10, 15, 30, 13, 10, 20]);
-  });
-
-  it('builds upward-facing triangles', () => {
-    const a = buildTerrainArrays(terrain({ cols: 2, rows: 2, heights: [0, 0, 0, 0] }), { exaggeration: 1 });
-    expect(a.indices).toHaveLength(6);
-    for (let k = 0; k < 6; k += 3) {
+    for (let k = 0; k < a.indices.length; k += 3) {
       const p = (n: number) => [a.positions[n * 3], a.positions[n * 3 + 1], a.positions[n * 3 + 2]];
       const [p0, p1, p2] = [p(a.indices[k]), p(a.indices[k + 1]), p(a.indices[k + 2])];
       const u = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
       const v = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
-      const normalY = u[2] * v[0] - u[0] * v[2];
-      expect(normalY).toBeGreaterThan(0);
+      expect(u[2] * v[0] - u[0] * v[2]).toBeGreaterThan(0);
     }
   });
 
   it('refuses a grid that does not match its size', () => {
-    expect(() => buildTerrainArrays(terrain({ cols: 3, rows: 3, heights: [0, 1] }), { exaggeration: 1 })).toThrow(/3×3 grid/);
+    expect(() => gridFromBaked(terrain({ cols: 3, rows: 3, heights: [0, 1] }))).toThrow(/3×3 grid/);
   });
 });

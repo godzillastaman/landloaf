@@ -1,114 +1,150 @@
+import { Color } from 'three';
+
+/** A hex string such as `#ffb400`, or a three.js `Color`. */
+export type ColorValue = string | Color;
+
 /** One colour stop. `at` runs from 0 to 1 along the ramp. */
 export interface ThemeStop {
   at: number;
-  /** `#rgb` or `#rrggbb`. */
-  color: string;
+  color: ColorValue;
 }
 
 export interface Theme {
   id: string;
   label: string;
-  /** From the water line (0) up to the highest point (1). With no water, from the lowest point. */
+  /** Page colour behind the terrain. The terrain also fades towards it. */
+  background: ColorValue;
+  /** Colour of the ground before the height ramp is mixed in. */
+  ground: ColorValue;
+  /** How much of the height ramp shows over `ground`, 0 to 1. */
+  tint: number;
+  /** From the zero height (0) up to the top of the ramp (1). Up to 8 stops. */
   above: readonly ThemeStop[];
   /** From the lowest point (0) up to the water line (1). Only used where there is water. */
   below: readonly ThemeStop[];
-  /** Colour of the water surface. */
-  water: string;
+  water: ColorValue;
   lines: {
-    /** `null` draws each line a darker shade of the ground under it. */
-    color: string | null;
+    /** A colour, `'ramp'` (the height colour) or `'shade'` (a darker shade of the ground). */
+    color: ColorValue | 'ramp' | 'shade';
     opacity: number;
     majorOpacity: number;
   };
+  /** The sides of the block. */
+  side: ColorValue;
+  /** Darkness of the soft shadow under a line, 0 to 1. */
+  lineShadow: number;
+  /** Darkness of the shadow under the block, 0 to 1. */
+  floorShadow: number;
 }
 
-export type ThemeId = 'shore' | 'canyon' | 'sunset' | 'rcc' | 'mono';
+export interface SurfaceColors {
+  background: ColorValue;
+  /** Text colour of the page. Ground, lines and sides are mixed from the two. */
+  foreground: ColorValue;
+  low: ColorValue;
+  mid: ColorValue;
+  high: ColorValue;
+}
 
-/** Colours are Tailwind CSS palette values. */
+/** `mono` = grey with pale lines, `two` = cool to warm, `three` = cool, middle, warm. */
+export type SurfaceMode = 'mono' | 'two' | 'three';
+
+// Mixing ratios for dark and light pages. These are the values RaceCircuitCodex ships.
+const DARK = { ground: 0.08, tint: 0.2, lineOpacity: 0.5, majorOpacity: 0.85, side: 0.1, monoLine: 0.3, shadow: 0.55, floor: 0.5 };
+const LIGHT = { ground: 0.05, tint: 0.28, lineOpacity: 0.65, majorOpacity: 0.95, side: 0.16, monoLine: 0.4, shadow: 0.25, floor: 0.16 };
+
+const color = (value: ColorValue): Color => new Color(value as Color);
+
+/**
+ * The frosted look: a matte model that takes its colours from your page, so it follows a dark
+ * or light design without a second palette.
+ */
+export function surfaceTheme(colors: SurfaceColors, mode: SurfaceMode = 'mono'): Theme {
+  const bg = color(colors.background);
+  const fg = color(colors.foreground);
+  const light = bg.getHSL({ h: 0, s: 0, l: 0 }).l > 0.5;
+  const v = light ? LIGHT : DARK;
+  const low = color(colors.low);
+  const high = color(colors.high);
+  const mid = mode === 'three' ? color(colors.mid) : low.clone().lerp(high, 0.5);
+  return {
+    id: mode,
+    label: light ? 'Paper' : 'Frost',
+    background: bg,
+    ground: bg.clone().lerp(fg, v.ground),
+    tint: mode === 'mono' ? 0 : v.tint,
+    above: [
+      { at: 0, color: low },
+      { at: 0.5, color: mid },
+      { at: 1, color: high },
+    ],
+    below: [
+      { at: 0, color: low },
+      { at: 1, color: mid },
+    ],
+    water: low,
+    lines: {
+      color: mode === 'mono' ? bg.clone().lerp(fg, v.monoLine) : 'ramp',
+      opacity: v.lineOpacity,
+      majorOpacity: v.majorOpacity,
+    },
+    side: bg.clone().lerp(fg, v.side),
+    lineShadow: v.shadow,
+    floorShadow: v.floor,
+  };
+}
+
+const DARK_PAGE: SurfaceColors = { background: '#0b0d0f', foreground: '#e8edf0', low: '#3b9cff', mid: '#ffb400', high: '#ff4d3d' };
+const LIGHT_PAGE: SurfaceColors = { ...DARK_PAGE, background: '#f4f6f7', foreground: '#12171a' };
+
+export type ThemeId = 'frost' | 'paper' | 'signal' | 'shore' | 'canyon' | 'sunset';
+
+const stops = (list: readonly (readonly [number, string])[]): ThemeStop[] => list.map(([at, c]) => ({ at, color: c }));
+
+/** A full-colour theme: the ramp covers the ground and the lines are a darker shade of it. */
+function ramp(id: ThemeId, label: string, above: ThemeStop[], below: ThemeStop[], water: string): Theme {
+  return {
+    id,
+    label,
+    background: '#0b0d0f',
+    ground: '#9ea6ad',
+    tint: 1,
+    above,
+    below,
+    water,
+    lines: { color: 'shade', opacity: 0.7, majorOpacity: 0.9 },
+    side: '#22272b',
+    lineShadow: 0.55,
+    floorShadow: 0.5,
+  };
+}
+
+/** Ramp colours are Tailwind CSS palette values. */
 export const THEMES: Record<ThemeId, Theme> = {
-  shore: {
-    id: 'shore',
-    label: 'Shore',
-    above: [
-      { at: 0, color: '#fde68a' },
-      { at: 0.12, color: '#84cc16' },
-      { at: 0.4, color: '#3f6212' },
-      { at: 0.75, color: '#a8a29e' },
-      { at: 1, color: '#fafaf9' },
-    ],
-    below: [
-      { at: 0, color: '#312e81' },
-      { at: 0.6, color: '#0369a1' },
-      { at: 1, color: '#2dd4bf' },
-    ],
-    water: '#0ea5e9',
-    lines: { color: null, opacity: 0.7, majorOpacity: 0.9 },
-  },
-  canyon: {
-    id: 'canyon',
-    label: 'Canyon',
-    above: [
-      { at: 0, color: '#9c4a2c' },
-      { at: 0.14, color: '#c8713d' },
-      { at: 0.32, color: '#e8b272' },
-      { at: 0.5, color: '#b25a38' },
-      { at: 0.68, color: '#dc9c66' },
-      { at: 0.82, color: '#9a8458' },
-      { at: 1, color: '#5c7044' },
-    ],
-    below: [
-      { at: 0, color: '#35203a' },
-      { at: 1, color: '#64302a' },
-    ],
-    water: '#1f6f8b',
-    lines: { color: null, opacity: 0.7, majorOpacity: 0.9 },
-  },
-  sunset: {
-    id: 'sunset',
-    label: 'Sunset',
-    above: [
-      { at: 0, color: '#7c3aed' },
-      { at: 0.18, color: '#db2777' },
-      { at: 0.41, color: '#f97316' },
-      { at: 0.68, color: '#facc15' },
-      { at: 1, color: '#fff7ed' },
-    ],
-    below: [
-      { at: 0, color: '#1e1b4b' },
-      { at: 1, color: '#7c3aed' },
-    ],
-    water: '#4338ca',
-    lines: { color: null, opacity: 0.7, majorOpacity: 0.9 },
-  },
-  rcc: {
-    id: 'rcc',
-    label: 'Signal',
-    above: [
-      { at: 0, color: '#7b45f0' },
-      { at: 0.5, color: '#ffb400' },
-      { at: 1, color: '#ff4d3d' },
-    ],
-    below: [
-      { at: 0, color: '#3b9cff' },
-      { at: 1, color: '#7b45f0' },
-    ],
-    water: '#5cc8ff',
-    lines: { color: null, opacity: 0.7, majorOpacity: 0.9 },
-  },
-  mono: {
-    id: 'mono',
-    label: 'Mono',
-    above: [
-      { at: 0, color: '#5b6268' },
-      { at: 1, color: '#a9b0b5' },
-    ],
-    below: [
-      { at: 0, color: '#2f3438' },
-      { at: 1, color: '#5b6268' },
-    ],
-    water: '#2a3238',
-    lines: { color: '#ffffff', opacity: 0.5, majorOpacity: 0.85 },
-  },
+  frost: { ...surfaceTheme(DARK_PAGE), id: 'frost', label: 'Frost' },
+  paper: { ...surfaceTheme(LIGHT_PAGE), id: 'paper', label: 'Paper' },
+  signal: { ...surfaceTheme(DARK_PAGE, 'three'), id: 'signal', label: 'Signal' },
+  shore: ramp(
+    'shore',
+    'Shore',
+    stops([[0, '#fde68a'], [0.12, '#84cc16'], [0.4, '#3f6212'], [0.75, '#a8a29e'], [1, '#fafaf9']]),
+    stops([[0, '#312e81'], [0.6, '#0369a1'], [1, '#2dd4bf']]),
+    '#0ea5e9',
+  ),
+  canyon: ramp(
+    'canyon',
+    'Canyon',
+    stops([[0, '#9c4a2c'], [0.14, '#c8713d'], [0.32, '#e8b272'], [0.5, '#b25a38'], [0.68, '#dc9c66'], [0.82, '#9a8458'], [1, '#5c7044']]),
+    stops([[0, '#35203a'], [1, '#64302a']]),
+    '#1f6f8b',
+  ),
+  sunset: ramp(
+    'sunset',
+    'Sunset',
+    stops([[0, '#7c3aed'], [0.18, '#db2777'], [0.41, '#f97316'], [0.68, '#facc15'], [1, '#fff7ed']]),
+    stops([[0, '#1e1b4b'], [1, '#7c3aed']]),
+    '#4338ca',
+  ),
 };
 
 export function getTheme(theme: ThemeId | Theme): Theme {
@@ -116,32 +152,4 @@ export function getTheme(theme: ThemeId | Theme): Theme {
   const found = THEMES[theme];
   if (!found) throw new Error(`Unknown theme "${theme}". Use one of: ${Object.keys(THEMES).join(', ')}.`);
   return found;
-}
-
-/** `#rgb` or `#rrggbb` to [r, g, b], each 0–255. */
-export function parseHex(hex: string): [number, number, number] {
-  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) throw new Error(`Colour must be #rgb or #rrggbb, got "${hex}".`);
-  let h = m[1];
-  if (h.length === 3) h = [...h].map((c) => c + c).join('');
-  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
-}
-
-/** Blend a ramp into `size` RGBA pixels (straight sRGB blend between stops). */
-export function rampBytes(stops: readonly ThemeStop[], size = 256): Uint8Array {
-  if (stops.length === 0) throw new Error('A ramp needs at least one colour stop.');
-  const sorted = [...stops].sort((a, b) => a.at - b.at).map((s) => ({ at: s.at, rgb: parseHex(s.color) }));
-  const out = new Uint8Array(size * 4);
-  for (let i = 0; i < size; i++) {
-    const t = size === 1 ? 0 : i / (size - 1);
-    let k = 0;
-    while (k < sorted.length - 1 && t > sorted[k + 1].at) k++;
-    const a = sorted[k];
-    const b = sorted[Math.min(k + 1, sorted.length - 1)];
-    const span = b.at - a.at;
-    const f = span <= 0 ? 0 : Math.min(1, Math.max(0, (t - a.at) / span));
-    for (let c = 0; c < 3; c++) out[i * 4 + c] = Math.round(a.rgb[c] + (b.rgb[c] - a.rgb[c]) * f);
-    out[i * 4 + 3] = 255;
-  }
-  return out;
 }

@@ -1,215 +1,475 @@
 import * as THREE from 'three';
 import type { BakedTerrain } from '../types.js';
-import { LINE, chooseContourStepM } from './contour.js';
-import { buildTerrainArrays } from './geometry.js';
-import { FRAGMENT, VERTEX } from './shader.js';
-import { type Theme, type ThemeId, getTheme, parseHex, rampBytes } from './themes.js';
+import { LINE, MAX_LEVELS, chooseContourStepM } from './contour.js';
+import { FRAGMENT, MAX_STOPS, VERTEX } from './shader.js';
+import {
+  type GroundPoint,
+  type HeightGrid,
+  type PlacementOptions,
+  type SurfaceArrays,
+  buildSurface,
+  gridFromBaked,
+  heightAtScene,
+  sceneProjection,
+} from './surface.js';
+import { type ColorValue, type Theme, type ThemeId, type ThemeStop, getTheme } from './themes.js';
 import { detectWaterLevelM } from './water.js';
 
-export interface TerrainOptions {
-  /** A built-in theme name, or your own `Theme`. Default `mono`. */
+export interface ContourOptions {
+  /** Spacing in metres. Default: the smallest round value that keeps to `maxLevels`. */
+  stepM?: number;
+  /** Most lines over the range. Default 24, or 18 with `light`. */
+  maxLevels?: number;
+  /** Outside this range only every 5th line is drawn. Default: the whole terrain. */
+  floorM?: number;
+  ceilM?: number;
+}
+
+export interface TerrainOptions extends PlacementOptions {
+  /** A built-in theme name, or your own `Theme`. Default `frost`. */
   theme?: ThemeId | Theme;
-  /** Colour the ground by height. Default true. */
+  /** Colour the ground by height, as far as the theme asks. Default true. */
   color?: boolean;
-  /** Draw contour lines. Default true. */
-  contours?: boolean;
-  /** Contour spacing in metres. Default: the file's hint. */
-  contourStepM?: number;
+  /** `false` draws no contour lines. */
+  contours?: boolean | ContourOptions;
   /**
-   * Water surface. `'auto'` guesses a lake or sea level from the heights,
-   * a number sets the level in metres, `false` draws none. Default `'auto'`.
+   * `'auto'` guesses a lake or sea level (baked files only), a number sets the level in metres,
+   * `false` draws none. Default `false`.
    */
   water?: 'auto' | number | false;
-  /** Vertical exaggeration. Default: the file's hint. */
-  exaggeration?: number;
+  /** Height in metres that sits at y = 0 and starts the colour ramp. Default: the lowest point. */
+  zeroM?: number;
+  /** Height at the end of the colour ramp. Default: the highest point. */
+  rampTopM?: number;
+  /** A line in scene coordinates. The ground gets a soft shadow under it. */
+  line?: readonly GroundPoint[];
+  /**
+   * Clear the depth buffer after the terrain, so whatever you draw next (a route, labels) is
+   * never hidden behind a hill. Default false.
+   */
+  overlayOnTop?: boolean;
+  /** For small or slow devices: no smoothing and no shadows. Default false. */
+  light?: boolean;
   /** Device pixel ratio, so lines keep their width on sharp screens. Default 1. */
   pixelRatio?: number;
 }
 
 export interface TerrainHandle {
-  /** Add this to your scene. The area is centred on the origin, 100 units wide. */
+  /** Add this to your scene. */
   object: THREE.Group;
   /** Scene size of the area. `height` is from the lowest to the highest point. */
   size: { width: number; depth: number; height: number };
-  /** Water level in use, in metres, or null for none. */
+  /** The theme's page colour. The same object is kept up to date. */
+  readonly background: THREE.Color;
   readonly waterLevelM: number | null;
-  /** What `water: 'auto'` finds for this file, or null. Use it to know if a water switch makes sense. */
+  /** What `water: 'auto'` finds, or null. */
   readonly autoWaterLevelM: number | null;
   readonly contourStepM: number;
   readonly exaggeration: number;
-  /** Change options without rebuilding. */
+  /** Ground under a scene point: metres and the matching scene height. */
+  sample(x: number, z: number): { heightM: number; y: number };
+  /** Scene position on the ground for a place. Baked files only. */
+  project(lat: number, lon: number): { x: number; y: number; z: number };
+  /** Change options without making a new object. */
   update(patch: TerrainOptions): void;
+  /** 0 hides the terrain, 1 shows it. Lines appear from the lowest first. */
+  setAppear(amount: number): void;
+  /** 1 removes the sides and the floor shadow, for a camera that flies close. */
+  setFrameFade(amount: number): void;
   dispose(): void;
 }
 
-// Light from the north-west, 45° up, like a map. Values follow the look used on the RCC site.
+// Light from the north-west, 45° up, like a map.
 const AZIMUTH = (315 * Math.PI) / 180;
 const ALTITUDE = (45 * Math.PI) / 180;
-const SHADE = { k: 2.5, min: 0.55, max: 1.35 };
+const SHADE = { exaggeration: 2.5, min: 0.55, max: 1.35 };
+const BASE_THICKNESS = 1.5;
+const UPSAMPLE = 3;
+const LINE_SHADOW = { width: 5, blur: 1.6 };
+const SIDE_LEVELS = [1, 0.62, 0.78, 0.9];
+const MAX_LEVELS_LIGHT = 18;
 
-function rampTexture(stops: Theme['above']): THREE.DataTexture {
-  const tex = new THREE.DataTexture(rampBytes(stops), 256, 1, THREE.RGBAFormat);
-  tex.colorSpace = THREE.NoColorSpace;
-  tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.needsUpdate = true;
-  return tex;
+const toColor = (value: ColorValue): THREE.Color => new THREE.Color(value as THREE.Color);
+
+/** Fill all shader slots, repeating the last stop. */
+function rampUniforms(stops: readonly ThemeStop[]): { colors: THREE.Color[]; at: number[] } {
+  if (stops.length === 0 || stops.length > MAX_STOPS) throw new Error(`A ramp needs 1 to ${MAX_STOPS} colour stops.`);
+  const sorted = [...stops].sort((a, b) => a.at - b.at);
+  const full = Array.from({ length: MAX_STOPS }, (_, i) => sorted[Math.min(i, sorted.length - 1)]);
+  return { colors: full.map((s) => toColor(s.color)), at: full.map((s) => s.at) };
 }
 
-function rgb01(hex: string): THREE.Vector3 {
-  const [r, g, b] = parseHex(hex);
-  return new THREE.Vector3(r / 255, g / 255, b / 255);
+function canvas2d(size: number, draw: (ctx: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) draw(ctx);
+  return new THREE.CanvasTexture(canvas);
 }
 
-export function createTerrain(terrain: BakedTerrain, options: TerrainOptions = {}): TerrainHandle {
-  const autoWaterLevelM = detectWaterLevelM(terrain);
-  const state = {
-    theme: getTheme(options.theme ?? 'mono'),
-    color: options.color ?? true,
-    contours: options.contours ?? true,
-    contourStepM: options.contourStepM ?? terrain.hints.contourStepM,
-    water: options.water ?? ('auto' as 'auto' | number | false),
-    exaggeration: options.exaggeration ?? terrain.hints.exaggeration,
-    pixelRatio: options.pixelRatio ?? 1,
-  };
-  if (!(state.contourStepM > 0)) state.contourStepM = chooseContourStepM(terrain.maxM - terrain.minM);
+interface Box {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
 
-  const waterLevel = (): number | null =>
-    state.water === 'auto' ? autoWaterLevelM : state.water === false ? null : state.water;
-
-  let arrays = buildTerrainArrays(terrain, { exaggeration: state.exaggeration });
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(arrays.positions, 3));
-  geometry.setAttribute('aH', new THREE.BufferAttribute(arrays.heightsM, 1));
-  geometry.setIndex(new THREE.BufferAttribute(arrays.indices, 1));
-  geometry.computeVertexNormals();
-
-  let above = rampTexture(state.theme.above);
-  let below = rampTexture(state.theme.below);
-  const light = new THREE.Vector3(
-    Math.sin(AZIMUTH) * Math.cos(ALTITUDE),
-    Math.sin(ALTITUDE),
-    -Math.cos(AZIMUTH) * Math.cos(ALTITUDE),
-  );
-  const material = new THREE.ShaderMaterial({
-    vertexShader: VERTEX,
-    fragmentShader: FRAGMENT,
-    uniforms: {
-      uAbove: { value: above },
-      uBelow: { value: below },
-      uMin: { value: terrain.minM },
-      uMax: { value: terrain.maxM },
-      uLevel: { value: terrain.minM },
-      uBase: { value: terrain.minM },
-      uWaterOn: { value: 0 },
-      uColor: { value: 1 },
-      uLines: { value: 1 },
-      uStep: { value: 1 },
-      uMajorEvery: { value: LINE.majorEvery },
-      uWidth: { value: LINE.width },
-      uMajorWidth: { value: LINE.majorWidth },
-      uLineOpacity: { value: 0.5 },
-      uMajorOpacity: { value: 0.85 },
-      uLineAuto: { value: 0 },
-      uLineColor: { value: new THREE.Vector3(1, 1, 1) },
-      uPR: { value: 1 },
-      uShadeK: { value: SHADE.k },
-      uShadeRange: { value: new THREE.Vector2(SHADE.min, SHADE.max) },
-      uLightDir: { value: light },
-    },
+function lineShadowTexture(line: readonly GroundPoint[], box: Box): THREE.CanvasTexture {
+  const size = 512;
+  const texture = canvas2d(size, (ctx) => {
+    const sx = size / (box.maxX - box.minX);
+    const sz = size / (box.maxZ - box.minZ);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'black';
+    ctx.filter = `blur(${LINE_SHADOW.blur * sx}px)`;
+    ctx.lineWidth = LINE_SHADOW.width * sx;
+    ctx.beginPath();
+    line.forEach((p, i) => {
+      const x = (p.x - box.minX) * sx;
+      const y = (p.z - box.minZ) * sz;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.closePath();
+    ctx.stroke();
   });
-  const mesh = new THREE.Mesh(geometry, material);
+  texture.flipY = false;
+  return texture;
+}
 
-  const waterGeometry = new THREE.PlaneGeometry(arrays.width, arrays.depth);
-  waterGeometry.rotateX(-Math.PI / 2);
-  const waterMaterial = new THREE.MeshBasicMaterial({
-    color: state.theme.water,
-    transparent: true,
-    opacity: 0.4,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
+/** A soft square, dark in the middle, for the shadow under the block. */
+function floorShadowTexture(): THREE.CanvasTexture {
+  const size = 256;
+  return canvas2d(size, (ctx) => {
+    const pad = size * 0.17;
+    ctx.filter = `blur(${size * 0.07}px)`;
+    ctx.fillStyle = 'black';
+    ctx.fillRect(pad, pad, size - pad * 2, size - pad * 2);
   });
-  const water = new THREE.Mesh(waterGeometry, waterMaterial);
-  water.renderOrder = 1;
+}
 
+function isBaked(source: BakedTerrain | HeightGrid): source is BakedTerrain {
+  return 'bounds' in source;
+}
+
+export function createTerrain(source: BakedTerrain | HeightGrid, options: TerrainOptions = {}): TerrainHandle {
+  let opts: TerrainOptions = { ...options };
+  const autoWaterLevelM = isBaked(source) ? detectWaterLevelM(source) : null;
   const object = new THREE.Group();
-  object.add(mesh, water);
+  const background = new THREE.Color();
+  let appear = 1;
+  let fade = 0;
+  let stepM = 1;
+  let waterM: number | null = null;
 
-  const handle: TerrainHandle = {
+  const contourOptions = (o: TerrainOptions): ContourOptions => (typeof o.contours === 'object' ? o.contours : {});
+
+  function build() {
+    const grid = isBaked(source) ? gridFromBaked(source, opts) : source;
+    let lowM = Infinity;
+    for (let i = 0; i < grid.heightsM.length; i++) lowM = Math.min(lowM, grid.heightsM[i]);
+    const zeroM = opts.zeroM ?? lowM;
+    const surface: SurfaceArrays = buildSurface(grid, {
+      zeroM,
+      upsample: opts.light ? 1 : UPSAMPLE,
+      slopeExaggeration: SHADE.exaggeration,
+    });
+    const { cols, rows, positions } = surface;
+    const box: Box = {
+      minX: grid.x0,
+      maxX: grid.x0 + (grid.cols - 1) * grid.cellX,
+      minZ: grid.z0,
+      maxZ: grid.z0 + (grid.rows - 1) * grid.cellZ,
+    };
+    const disposables: { dispose(): void }[] = [];
+    const track = <T extends { dispose(): void }>(item: T): T => {
+      disposables.push(item);
+      return item;
+    };
+
+    const geometry = track(new THREE.BufferGeometry());
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('heightM', new THREE.BufferAttribute(surface.heights, 1));
+    geometry.setAttribute('slope', new THREE.BufferAttribute(surface.slopes, 3));
+    geometry.setAttribute('uv', new THREE.BufferAttribute(surface.uvs, 2));
+    geometry.setIndex(new THREE.BufferAttribute(surface.indices, 1));
+
+    const shadowMap = opts.line && !opts.light ? track(lineShadowTexture(opts.line, box)) : null;
+    const uniforms: Record<string, THREE.IUniform> = {
+      ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+      uShadowMap: { value: shadowMap },
+      uLightDir: {
+        value: new THREE.Vector3(
+          Math.sin(AZIMUTH) * Math.cos(ALTITUDE),
+          Math.sin(ALTITUDE),
+          -Math.cos(AZIMUTH) * Math.cos(ALTITUDE),
+        ),
+      },
+    };
+    // every other uniform is filled by paint() before the first frame
+    for (const name of [
+      'uAbove', 'uAboveAt', 'uBelow', 'uBelowAt', 'uGround', 'uLine', 'uLineMode', 'uTint', 'uBase', 'uDomain',
+      'uLevel', 'uWaterOn', 'uLines', 'uStep', 'uOffset', 'uFloor', 'uCeil', 'uPixelRatio', 'uLineWidth',
+      'uMajorWidth', 'uLineOpacity', 'uMajorOpacity', 'uMajorEvery', 'uShadeMin', 'uShadeMax', 'uShadow', 'uBg',
+      'uAppear', 'uMinM', 'uSpanM',
+    ])
+      uniforms[name] = { value: 0 };
+    const material = track(
+      new THREE.ShaderMaterial({
+        vertexShader: VERTEX,
+        fragmentShader: FRAGMENT,
+        side: THREE.DoubleSide,
+        fog: true,
+        uniforms,
+      }),
+    );
+
+    const group = new THREE.Group();
+    const top = new THREE.Mesh(geometry, material);
+    top.renderOrder = -10;
+    group.add(top);
+
+    // sides: from the edge of the surface down to a flat bottom
+    const floorM = contourOptions(opts).floorM;
+    const lowest = Math.min(surface.minM, floorM === undefined ? Infinity : floorM - zeroM);
+    const baseY = lowest * grid.yPerM - BASE_THICKNESS;
+    const edge: number[] = [];
+    for (let c = 0; c < cols; c++) edge.push(c);
+    for (let r = 1; r < rows; r++) edge.push(r * cols + cols - 1);
+    for (let c = cols - 2; c >= 0; c--) edge.push((rows - 1) * cols + c);
+    for (let r = rows - 2; r >= 0; r--) edge.push(r * cols);
+    const sidePositions = new Float32Array(edge.length * 6);
+    edge.forEach((i, j) => {
+      const [x, y, z] = positions.subarray(i * 3, i * 3 + 3);
+      sidePositions.set([x, y, z, x, baseY, z], j * 6);
+    });
+    const corners = [0, cols - 1, cols + rows - 2, 2 * cols + rows - 3, edge.length - 1];
+    const sides = SIDE_LEVELS.map((_, s) => {
+      const index: number[] = [];
+      for (let j = corners[s]; j < corners[s + 1]; j++) {
+        const a = j * 2;
+        index.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
+      }
+      const g = track(new THREE.BufferGeometry());
+      g.setAttribute('position', new THREE.BufferAttribute(sidePositions.slice(), 3));
+      g.setIndex(index);
+      const mesh = new THREE.Mesh(g, track(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })));
+      mesh.renderOrder = -10;
+      group.add(mesh);
+      return mesh;
+    });
+
+    const width = box.maxX - box.minX;
+    const depth = box.maxZ - box.minZ;
+    const centerX = (box.minX + box.maxX) / 2;
+    const centerZ = (box.minZ + box.maxZ) / 2;
+
+    let floor: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | null = null;
+    if (!opts.light) {
+      floor = new THREE.Mesh(
+        track(new THREE.PlaneGeometry(width * 1.35, depth * 1.35).rotateX(-Math.PI / 2)),
+        track(
+          new THREE.MeshBasicMaterial({
+            map: track(floorShadowTexture()),
+            depthWrite: false,
+            blending: THREE.CustomBlending,
+            blendSrc: THREE.SrcAlphaFactor,
+            blendDst: THREE.OneMinusSrcAlphaFactor,
+          }),
+        ),
+      );
+      floor.position.set(centerX, baseY - 0.5, centerZ);
+      floor.renderOrder = -11;
+      group.add(floor);
+    }
+
+    const water = new THREE.Mesh(
+      track(new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2)),
+      track(
+        new THREE.MeshBasicMaterial({
+          transparent: true,
+          opacity: 0.4,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        }),
+      ),
+    );
+    water.position.set(centerX, 0, centerZ);
+    water.renderOrder = 1;
+    group.add(water);
+
+    if (opts.overlayOnTop) {
+      const clear = new THREE.Mesh(
+        track(new THREE.PlaneGeometry(0.001, 0.001)),
+        track(new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })),
+      );
+      clear.frustumCulled = false;
+      clear.renderOrder = -9;
+      clear.onBeforeRender = (renderer) => renderer.clearDepth();
+      group.add(clear);
+    }
+
+    object.add(group);
+    return {
+      grid,
+      surface,
+      zeroM,
+      material,
+      sides,
+      floor,
+      water,
+      dispose() {
+        object.remove(group);
+        for (const item of disposables) item.dispose();
+      },
+    };
+  }
+
+  let built = build();
+
+  /** Push colours and ranges into the materials. Cheap: no geometry is made. */
+  function paint(): void {
+    const { surface, zeroM, material, sides, floor, water, grid } = built;
+    const theme = getTheme(opts.theme ?? 'frost');
+    const contour = contourOptions(opts);
+    const floorM = contour.floorM ?? surface.minM + zeroM;
+    const ceilM = contour.ceilM ?? surface.maxM + zeroM;
+    stepM =
+      contour.stepM ??
+      chooseContourStepM(ceilM - floorM, contour.maxLevels ?? (opts.light ? MAX_LEVELS_LIGHT : MAX_LEVELS));
+    const wanted = opts.water ?? false;
+    waterM = wanted === 'auto' ? autoWaterLevelM : wanted === false ? null : wanted;
+    const level = waterM === null ? 0 : waterM - zeroM;
+    const rampBase = waterM === null ? 0 : Math.max(level, surface.minM);
+    const rampTop = opts.rampTopM === undefined ? surface.maxM : opts.rampTopM - zeroM;
+
+    background.copy(toColor(theme.background));
+    const above = rampUniforms(theme.above);
+    const below = rampUniforms(theme.below);
+    const lineColor = theme.lines.color;
+    const fixed = lineColor !== 'ramp' && lineColor !== 'shade';
+    const values: Record<string, unknown> = {
+      uAbove: above.colors,
+      uAboveAt: above.at,
+      uBelow: below.colors,
+      uBelowAt: below.at,
+      uGround: toColor(theme.ground),
+      uLineMode: fixed ? 0 : lineColor === 'ramp' ? 1 : 2,
+      uLine: toColor(fixed ? lineColor : '#ffffff'),
+      uTint: opts.color === false ? 0 : theme.tint,
+      uBase: rampBase,
+      uDomain: Math.max(rampTop - rampBase, 0.1),
+      uLevel: level,
+      uWaterOn: waterM === null ? 0 : 1,
+      uLines: opts.contours === false ? 0 : 1,
+      uStep: stepM,
+      uOffset: zeroM,
+      uFloor: floorM - zeroM,
+      uCeil: ceilM - zeroM,
+      uPixelRatio: opts.pixelRatio ?? 1,
+      uLineWidth: LINE.width,
+      uMajorWidth: LINE.majorWidth,
+      uLineOpacity: theme.lines.opacity,
+      uMajorOpacity: theme.lines.majorOpacity,
+      uMajorEvery: LINE.majorEvery,
+      uShadeMin: SHADE.min,
+      uShadeMax: SHADE.max,
+      uShadow: material.uniforms.uShadowMap.value ? theme.lineShadow : 0,
+      uBg: background,
+      uAppear: appear,
+      uMinM: surface.minM,
+      uSpanM: Math.max(surface.maxM - surface.minM, 0.1),
+    };
+    for (const [name, value] of Object.entries(values)) material.uniforms[name].value = value;
+
+    const solid = Math.min(1, appear * 1.6);
+    sides.forEach((mesh, s) => {
+      mesh.material.color
+        .copy(toColor(theme.side))
+        .multiplyScalar(SIDE_LEVELS[s])
+        .lerp(background, 1 - solid * (1 - fade));
+      // a camera outside the block must not have a side in front of the ground
+      mesh.visible = fade < 1;
+    });
+    if (floor) {
+      floor.material.color.set(0x000000);
+      floor.material.opacity = theme.floorShadow * solid * (1 - fade);
+      floor.visible = fade < 1;
+    }
+
+    water.visible = waterM !== null;
+    if (waterM !== null) {
+      water.material.color.copy(toColor(theme.water));
+      // lift a hair so a flat lake at exactly this height does not flicker against it
+      const lift = Math.max((surface.maxM - surface.minM) * 0.0005, 0.05);
+      water.position.y = (level + lift) * grid.yPerM;
+    }
+    object.visible = appear > 0;
+  }
+
+  const size = { width: 0, depth: 0, height: 0 };
+  const measure = (): void => {
+    size.width = (built.grid.cols - 1) * built.grid.cellX;
+    size.depth = (built.grid.rows - 1) * built.grid.cellZ;
+    size.height = (built.surface.maxM - built.surface.minM) * built.grid.yPerM;
+  };
+  measure();
+  paint();
+
+  const sample = (x: number, z: number): { heightM: number; y: number } => {
+    const heightM = heightAtScene(built.grid, x, z);
+    return { heightM, y: (heightM - built.zeroM) * built.grid.yPerM };
+  };
+
+  /** Options that change the geometry, not only the paint. */
+  const SHAPE = ['exaggeration', 'yPerM', 'widthUnits', 'toScene', 'zeroM', 'line', 'light', 'overlayOnTop'] as const;
+
+  return {
     object,
-    size: { width: arrays.width, depth: arrays.depth, height: (terrain.maxM - terrain.minM) * arrays.yPerM },
+    size,
+    background,
     get waterLevelM() {
-      return waterLevel();
+      return waterM;
     },
     autoWaterLevelM,
     get contourStepM() {
-      return state.contourStepM;
+      return stepM;
     },
     get exaggeration() {
-      return state.exaggeration;
+      return opts.exaggeration ?? (isBaked(source) ? source.hints.exaggeration : 1);
+    },
+    sample,
+    project(lat, lon) {
+      if (!isBaked(source)) throw new Error('project() needs a baked file. With your own grid, use sample().');
+      const { x, z } = sceneProjection(source, opts)(lat, lon);
+      return { x, y: sample(x, z).y, z };
     },
     update(patch) {
-      const heightChanged = patch.exaggeration !== undefined && patch.exaggeration !== state.exaggeration;
-      if (patch.theme !== undefined) state.theme = getTheme(patch.theme);
-      if (patch.color !== undefined) state.color = patch.color;
-      if (patch.contours !== undefined) state.contours = patch.contours;
-      if (patch.contourStepM !== undefined) state.contourStepM = patch.contourStepM;
-      if (patch.water !== undefined) state.water = patch.water;
-      if (patch.exaggeration !== undefined) state.exaggeration = patch.exaggeration;
-      if (patch.pixelRatio !== undefined) state.pixelRatio = patch.pixelRatio;
-
-      if (patch.theme !== undefined) {
-        above.dispose();
-        below.dispose();
-        above = rampTexture(state.theme.above);
-        below = rampTexture(state.theme.below);
-        material.uniforms.uAbove.value = above;
-        material.uniforms.uBelow.value = below;
-        waterMaterial.color.set(state.theme.water);
+      const floorChanged =
+        patch.contours !== undefined && contourOptions(patch).floorM !== contourOptions(opts).floorM;
+      const rebuild = floorChanged || SHAPE.some((key) => patch[key] !== undefined && patch[key] !== opts[key]);
+      opts = { ...opts, ...patch };
+      if (rebuild) {
+        built.dispose();
+        built = build();
+        measure();
       }
-      if (heightChanged) {
-        arrays = buildTerrainArrays(terrain, { exaggeration: state.exaggeration });
-        (geometry.getAttribute('position') as THREE.BufferAttribute).array.set(arrays.positions);
-        geometry.getAttribute('position').needsUpdate = true;
-        geometry.computeVertexNormals();
-        handle.size.height = (terrain.maxM - terrain.minM) * arrays.yPerM;
-      }
-
-      const level = waterLevel();
-      const u = material.uniforms;
-      u.uWaterOn.value = level === null ? 0 : 1;
-      u.uLevel.value = level ?? terrain.minM;
-      u.uBase.value = level === null ? terrain.minM : Math.max(level, terrain.minM);
-      u.uColor.value = state.color ? 1 : 0;
-      u.uLines.value = state.contours ? 1 : 0;
-      u.uStep.value = state.contourStepM;
-      u.uPR.value = state.pixelRatio;
-      const lines = state.theme.lines;
-      u.uLineAuto.value = lines.color === null ? 1 : 0;
-      if (lines.color !== null) u.uLineColor.value = rgb01(lines.color);
-      u.uLineOpacity.value = lines.opacity;
-      u.uMajorOpacity.value = lines.majorOpacity;
-
-      water.visible = level !== null;
-      if (level !== null) {
-        // Lift the surface a hair so a flat lake at exactly this height doesn't flicker against it.
-        const lift = Math.max(terrain.unitM * 0.5, (terrain.maxM - terrain.minM) * 0.0005);
-        water.position.y = (level - terrain.minM + lift) * arrays.yPerM;
-      }
+      paint();
+    },
+    setAppear(amount) {
+      appear = Math.min(1, Math.max(0, amount));
+      paint();
+    },
+    setFrameFade(amount) {
+      fade = Math.min(1, Math.max(0, amount));
+      paint();
     },
     dispose() {
-      geometry.dispose();
-      material.dispose();
-      above.dispose();
-      below.dispose();
-      waterGeometry.dispose();
-      waterMaterial.dispose();
+      built.dispose();
     },
   };
-  handle.update({});
-  return handle;
 }

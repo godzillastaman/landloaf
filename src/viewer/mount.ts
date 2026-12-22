@@ -4,7 +4,7 @@ import type { BakedTerrain } from '../types.js';
 import { type TerrainHandle, type TerrainOptions, createTerrain } from './terrain.js';
 
 export interface MountOptions extends TerrainOptions {
-  /** Page background behind the terrain. Default `#0b0d0f`. */
+  /** Page background behind the terrain. Default: the theme's. */
   background?: string;
   /** Slowly turn the view. Default false. */
   autoRotate?: boolean;
@@ -28,7 +28,7 @@ export interface Viewer {
  */
 export function mountTerrain(container: HTMLElement, terrain: BakedTerrain, options: MountOptions = {}): Viewer {
   const pixelRatio = Math.min(typeof devicePixelRatio === 'number' ? devicePixelRatio : 1, 2);
-  const handle = createTerrain(terrain, { ...options, pixelRatio });
+  const handle = createTerrain(terrain, { water: 'auto', ...options, pixelRatio });
 
   const renderer = new THREE.WebGLRenderer({
     antialias: true,
@@ -42,7 +42,8 @@ export function mountTerrain(container: HTMLElement, terrain: BakedTerrain, opti
   container.appendChild(canvas);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(options.background ?? '#0b0d0f');
+  // follows the theme unless a colour was given
+  scene.background = options.background ? new THREE.Color(options.background) : handle.background;
   scene.add(handle.object);
 
   const { width, depth, height } = handle.size;
