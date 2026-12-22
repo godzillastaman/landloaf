@@ -16,6 +16,8 @@ export interface BakeOptions {
   unitM?: number;
   /** Height in metres where the sides of the block end (0 is sea level). Default: just under the lowest point. */
   baseM?: number;
+  /** Water level in metres (0 is sea level), or `false` for none. Default: left to the viewer. */
+  water?: number | false;
   /** Skip the automatic choice. */
   source?: SourceId;
   http?: Http;
@@ -29,6 +31,7 @@ export async function bake(options: BakeOptions): Promise<BakedTerrain> {
   if (!(Number.isInteger(cells) && cells >= 16 && cells <= 512)) throw new Error('cells must be an integer from 16 to 512.');
   if (options.unitM !== undefined && !(options.unitM > 0)) throw new Error('unitM must be more than 0.');
   if (options.baseM !== undefined && !Number.isFinite(options.baseM)) throw new Error('baseM must be a number of metres.');
+  if (typeof options.water === 'number' && !Number.isFinite(options.water)) throw new Error('water must be a number of metres, or false.');
   const http = options.http ?? createHttp();
   const sources = options.sources ?? { glo30: createGlo30(http), 'terrain-tiles': createTerrainTiles(http) };
 
@@ -84,6 +87,7 @@ export async function bake(options: BakeOptions): Promise<BakedTerrain> {
       exaggeration: Math.round(Math.min(30, Math.max(1, (0.1 * longM) / range)) * 2) / 2,
       contourStepM: chooseContourStepM(range, 20),
       ...(options.baseM === undefined ? {} : { baseM: options.baseM }),
+      ...(options.water === undefined ? {} : { water: options.water }),
     },
   };
 }

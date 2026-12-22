@@ -92,3 +92,25 @@ export function lakeMask(cols: number, heightsM: ArrayLike<number>, levelM: numb
   }
   return mask;
 }
+
+/** A patch of sea away from the edge must cover this share of the grid. */
+const SEA_PATCH_SHARE = 0.01;
+
+/**
+ * The grid points of the sea at `levelM`: every flat area at that height that reaches the edge
+ * of the grid, or is large. Returns 1 for water, 0 for land. For sources that draw the sea flat.
+ */
+export function seaMask(cols: number, heightsM: ArrayLike<number>, levelM: number): Uint8Array {
+  const total = heightsM.length;
+  const rows = total / cols;
+  const mask = new Uint8Array(total);
+  const onEdge = (i: number): boolean => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    return col === 0 || col === cols - 1 || row === 0 || row === rows - 1;
+  };
+  for (const group of groups(cols, total, (i) => Math.abs(heightsM[i] - levelM) <= LAKE_TOLERANCE_M)) {
+    if (group.length >= total * SEA_PATCH_SHARE || (group.length > 1 && group.some(onEdge))) for (const i of group) mask[i] = 1;
+  }
+  return mask;
+}

@@ -13,7 +13,7 @@ import {
   sceneProjection,
 } from './surface.js';
 import { type ColorValue, type Theme, type ThemeId, type ThemeStop, getTheme } from './themes.js';
-import { detectWater, lakeMask } from './water.js';
+import { detectWater, lakeMask, seaMask } from './water.js';
 
 export interface ContourOptions {
   /** Spacing in metres. Default: the smallest round value that keeps to `maxLevels`. */
@@ -36,14 +36,16 @@ export interface TerrainOptions extends PlacementOptions {
   contours?: boolean | ContourOptions;
   /**
    * `'auto'` guesses a lake or sea level (baked files only), a number sets the level in metres,
-   * `false` draws none. Default `false`.
+   * `false` draws none. Default: the file's `hints.water`, else none.
    */
   water?: 'auto' | number | false;
   /**
-   * `'lake'` wets only the connected flat area at the level, `'below'` everything at or under it.
-   * Default: `'lake'` for a lake that `'auto'` found, else `'below'`.
+   * `'lake'` wets only the largest flat area at the level, `'sea'` every flat area that reaches
+   * the edge or is large, `'below'` everything at or under the level (for real sea floor).
+   * Default: `'lake'` for a lake that `'auto'` found, `'sea'` for 0 m in a GLO-30 file (its sea
+   * is flat), else `'below'`.
    */
-  waterExtent?: 'lake' | 'below';
+  waterExtent?: 'lake' | 'sea' | 'below';
   /**
    * Height in metres where the sides end, such as 0 for sea level. Never higher than
    * `baseThickness` under the lowest point. Default: the file's `hints.baseM`, if any.
@@ -188,11 +190,13 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
     let lowM = Infinity;
     for (let i = 0; i < grid.heightsM.length; i++) lowM = Math.min(lowM, grid.heightsM[i]);
     const zeroM = opts.zeroM ?? lowM;
-    const wanted = opts.water ?? false;
+    const wanted = opts.water ?? (isBaked(source) ? source.hints.water : undefined) ?? false;
     const levelM = wanted === 'auto' ? autoWaterLevelM : wanted === false ? null : wanted;
-    const extent = opts.waterExtent ?? (wanted === 'auto' && autoWater?.kind === 'lake' ? 'lake' : 'below');
-    const lake =
-      levelM !== null && extent === 'lake' ? { levelM, mask: lakeMask(grid.cols, grid.heightsM, levelM) } : undefined;
+    const flatSea = levelM === 0 && isBaked(source) && source.source.id === 'glo30';
+    const foundLake = wanted === 'auto' && autoWater?.kind === 'lake';
+    const extent = opts.waterExtent ?? (foundLake ? 'lake' : flatSea ? 'sea' : 'below');
+    const mask = extent === 'lake' ? lakeMask : extent === 'sea' ? seaMask : undefined;
+    const lake = levelM !== null && mask ? { levelM, mask: mask(grid.cols, grid.heightsM, levelM) } : undefined;
     const surface: SurfaceArrays = buildSurface(grid, {
       lake,
       zeroM,
@@ -331,7 +335,13 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       track(waterShape),
       track(
         new THREE.MeshBasicMaterial({
-          transparent: true,
+          // blended by hand so it stays in the opaque pass: with `overlayOnTop` the depth buffer
+          // is cleared before transparent things are drawn, and water would cover the hills
+          blending: THREE.CustomBlending,
+          blendSrc: THREE.SrcAlphaFactor,
+          blendDst: THREE.OneMinusSrcAlphaFactor,
+          blendSrcAlpha: THREE.OneFactor,
+          blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
           opacity: 0.4,
           depthWrite: false,
           polygonOffset: true,
@@ -340,7 +350,7 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
         }),
       ),
     );
-    water.renderOrder = 1;
+    water.renderOrder = -9.5;
     group.add(water);
 
     if (opts.overlayOnTop) {

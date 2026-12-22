@@ -176,6 +176,10 @@ slider.oninput = () => {
   viewer?.terrain.update({ exaggeration: state.exaggeration });
 };
 
+// the buttons sit under the picture, never on it
+const ui = document.querySelector<HTMLElement>('.ui')!;
+new ResizeObserver(() => document.documentElement.style.setProperty('--ui', `${ui.offsetHeight + 20}px`)).observe(ui);
+
 mount();
 refreshPlaces();
 refreshViews();

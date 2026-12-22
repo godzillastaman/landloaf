@@ -13,7 +13,7 @@ This writes `naganuma.json`: a grid of heights plus where the data came from. A 
 - `--bounds S,W,N,E` (degrees), or
 - `--center LAT,LON --size 7km`. Lengths need a unit (`500m`, `7km`); a bare number is refused.
 
-Other options: `--cells` (16–512, default 128), `--unit` (height step in metres), `--base sea` or `--base 500` (where the sides of the block end), `--name`, `--out`, `--source glo30|terrain-tiles`.
+Other options: `--cells` (16–512, default 128), `--unit` (height step in metres), `--base sea` or `--base 500` (where the sides of the block end), `--water sea|none|6` (whether to draw water, and where), `--name`, `--out`, `--source glo30|terrain-tiles`.
 
 ## File size
 
@@ -73,7 +73,7 @@ Drawing the route itself is not part of landloaf yet.
 ### Notes
 
 - `three` is a peer dependency (optional). Developed and tested against 0.186.
-- Water is a flat transparent surface at one level. `'auto'` guesses it, so pass a number when you know the level. A lake covers only its own connected flat area; a number or the sea covers everything at or under the level (`waterExtent` chooses).
+- Water is a flat transparent surface at one level. `'auto'` guesses it, so pass a number when you know the level. A lake covers only its own flat area, a GLO-30 sea only the flat areas at 0 m, and anything else everything at or under the level (`waterExtent` chooses). Turn it off with `water: false`.
 - GLO-30 is noisy over open water (about ±1 m). With a strong vertical exaggeration a lake can look speckled.
 - Needs WebGL 2. The GLSL material does not run on the WebGPU renderer yet.
 

@@ -79,7 +79,7 @@ void main() {
   bool under = uWaterOn > 0.5 && (uLake > 0.5 ? vWet > 0.5 : vHeight <= uLevel);
   float t = clamp((vHeight - uBase) / uDomain, 0.0, 1.0);
   vec3 tone = under
-    ? ramp(uBelow, uBelowAt, clamp((vHeight - uMinM) / max(uLevel - uMinM, 1e-6), 0.0, 1.0))
+    ? ramp(uBelow, uBelowAt, clamp((vHeight - uMinM + 1e-3) / (max(uLevel - uMinM, 0.0) + 1e-3), 0.0, 1.0))
     : ramp(uAbove, uAboveAt, t);
   vec3 color = mix(uGround, tone, uTint);
 

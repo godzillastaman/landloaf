@@ -63,5 +63,7 @@ export interface BakedTerrain {
     contourStepM: number;
     /** Height in metres where the block should end, if you chose one. */
     baseM?: number;
+    /** Water level in metres, or `false` for none, if you chose. */
+    water?: number | false;
   };
 }

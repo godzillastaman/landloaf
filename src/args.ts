@@ -9,6 +9,7 @@ export interface CliPlan {
   source?: SourceId;
   unitM?: number;
   baseM?: number;
+  water?: number | false;
   out: string;
 }
 
@@ -22,6 +23,7 @@ Options:
   --cells N      cells along the longer side, 16 to 512 (default 128)
   --unit M       height step in metres (default: 0.1 if the area spans under 120 m, else 1)
   --base WHERE   where the sides end: sea, or a height in metres (default: just under the lowest point)
+  --water WHAT   sea, none, or a level in metres (default: the viewer decides)
   --name NAME    name stored in the file (default: terrain)
   --out FILE     output file (default: NAME.json)
   --source ID    glo30 or terrain-tiles (default: chosen automatically)
@@ -45,6 +47,7 @@ export function resolveArgs(argv: string[]): CliPlan | 'help' | 'version' {
       cells: { type: 'string' },
       unit: { type: 'string' },
       base: { type: 'string' },
+      water: { type: 'string' },
       name: { type: 'string' },
       out: { type: 'string', short: 'o' },
       source: { type: 'string' },
@@ -76,6 +79,11 @@ export function resolveArgs(argv: string[]): CliPlan | 'help' | 'version' {
   const baseM = values.base === undefined ? undefined : values.base === 'sea' ? 0 : Number(values.base || NaN);
   if (baseM !== undefined && !Number.isFinite(baseM)) throw new Error('--base must be sea or a height in metres, for example --base 0.');
 
+  const water =
+    values.water === undefined ? undefined : values.water === 'none' ? false : values.water === 'sea' ? 0 : Number(values.water || NaN);
+  if (typeof water === 'number' && !Number.isFinite(water))
+    throw new Error('--water must be sea, none, or a level in metres, for example --water sea.');
+
   const name = values.name ?? 'terrain';
   if (!/^[\w-]+$/.test(name)) throw new Error('--name may only contain letters, digits, _ and -.');
 
@@ -85,5 +93,5 @@ export function resolveArgs(argv: string[]): CliPlan | 'help' | 'version' {
     source = values.source;
   }
 
-  return { bounds, cells, name, source, unitM, baseM, out: values.out ?? `${name}.json` };
+  return { bounds, cells, name, source, unitM, baseM, water, out: values.out ?? `${name}.json` };
 }

@@ -51,3 +51,15 @@ describe('--base', () => {
     expect(() => resolveArgs([...area, '--base', 'deep'])).toThrow(/sea or a height/);
   });
 });
+
+describe('--water', () => {
+  const area = ['--bounds', '38,140,39,141'];
+  it('reads sea, none and a level', () => {
+    expect(resolveArgs([...area, '--water', 'sea'])).toMatchObject({ water: 0 });
+    expect(resolveArgs([...area, '--water', 'none'])).toMatchObject({ water: false });
+    expect(resolveArgs([...area, '--water', '6'])).toMatchObject({ water: 6 });
+  });
+  it('refuses other words', () => {
+    expect(() => resolveArgs([...area, '--water', 'wet'])).toThrow(/sea, none/);
+  });
+});

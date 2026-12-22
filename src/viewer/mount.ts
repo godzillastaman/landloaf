@@ -28,7 +28,7 @@ export interface Viewer {
  */
 export function mountTerrain(container: HTMLElement, terrain: BakedTerrain, options: MountOptions = {}): Viewer {
   const pixelRatio = Math.min(typeof devicePixelRatio === 'number' ? devicePixelRatio : 1, 2);
-  const handle = createTerrain(terrain, { water: 'auto', ...options, pixelRatio });
+  const handle = createTerrain(terrain, { ...options, water: options.water ?? terrain.hints.water ?? 'auto', pixelRatio });
 
   const renderer = new THREE.WebGLRenderer({
     antialias: true,

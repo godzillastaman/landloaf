@@ -3,7 +3,7 @@ import type { BakedTerrain } from '../src/types.js';
 import { CONTOUR_STEPS_M, chooseContourStepM } from '../src/viewer/contour.js';
 import { buildSurface, gridFromBaked, heightAtScene, sampleHeightM } from '../src/viewer/surface.js';
 import { THEMES, getTheme } from '../src/viewer/themes.js';
-import { detectWaterLevelM, lakeMask } from '../src/viewer/water.js';
+import { detectWaterLevelM, lakeMask, seaMask } from '../src/viewer/water.js';
 
 function terrain(over: Partial<BakedTerrain> & { heights: number[]; cols: number; rows: number }): BakedTerrain {
   return {
@@ -94,6 +94,13 @@ describe('lake area', () => {
   it('wets only the largest connected flat area, specks included', () => {
     const mask = lakeMask(7, heights, 6);
     expect([...mask.slice(14, 21)]).toEqual([1, 1, 1, 0, 0, 0, 0]);
+  });
+
+  it('takes every sea area at the edge', () => {
+    // two coasts at 0 m, split by a ridge
+    const coast = [0, 0, 5, 9, 5, 0, 0];
+    const mask = seaMask(7, [...coast, ...coast, ...coast], 0);
+    expect([...mask.slice(0, 7)]).toEqual([1, 1, 0, 0, 0, 1, 1]);
   });
 
   it('flattens the lake to one level', () => {

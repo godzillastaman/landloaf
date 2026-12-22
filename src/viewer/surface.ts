@@ -142,12 +142,20 @@ export function buildSurface(
   const uvs = new Float32Array(cols * rows * 2);
   const wet = new Float32Array(cols * rows);
   const { lake } = options;
-  /** A vertex is wet when every grid point around it is. */
-  const isWet = (c: number, r: number): boolean =>
-    lake !== undefined &&
-    [Math.floor(r / factor), Math.ceil(r / factor)].every((y) =>
-      [Math.floor(c / factor), Math.ceil(c / factor)].every((x) => lake.mask[y * grid.cols + x] === 1),
-    );
+  /** Wet when the mask, blended between the grid points around the vertex, is at least half. */
+  const isWet = (c: number, r: number): boolean => {
+    if (!lake) return false;
+    const x = c / factor;
+    const y = r / factor;
+    const x0 = Math.floor(x);
+    const y0 = Math.floor(y);
+    const x1 = Math.min(grid.cols - 1, x0 + 1);
+    const y1 = Math.min(grid.rows - 1, y0 + 1);
+    const at = (i: number, j: number): number => lake.mask[j * grid.cols + i];
+    const top = at(x0, y0) * (1 - (x - x0)) + at(x1, y0) * (x - x0);
+    const bottom = at(x0, y1) * (1 - (x - x0)) + at(x1, y1) * (x - x0);
+    return top * (1 - (y - y0)) + bottom * (y - y0) >= 0.5;
+  };
   let minM = Infinity;
   let maxM = -Infinity;
   for (let r = 0; r < rows; r++) {
