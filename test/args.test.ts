@@ -40,3 +40,14 @@ describe('resolveArgs', () => {
     expect(resolveArgs(['-v'])).toBe('version');
   });
 });
+
+describe('--base', () => {
+  const area = ['--bounds', '38,140,39,141'];
+  it('reads sea and metres', () => {
+    expect(resolveArgs([...area, '--base', 'sea'])).toMatchObject({ baseM: 0 });
+    expect(resolveArgs([...area, '--base=-50'])).toMatchObject({ baseM: -50 });
+  });
+  it('refuses other words', () => {
+    expect(() => resolveArgs([...area, '--base', 'deep'])).toThrow(/sea or a height/);
+  });
+});

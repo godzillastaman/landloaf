@@ -116,11 +116,19 @@ export interface SurfaceArrays {
   indices: Uint32Array;
   minM: number;
   maxM: number;
+  /** 1 where the vertex is part of a lake. All 0 without one. */
+  wet: Float32Array;
 }
 
 export function buildSurface(
   grid: HeightGrid,
-  options: { zeroM: number; upsample: number; slopeExaggeration: number },
+  options: {
+    zeroM: number;
+    upsample: number;
+    slopeExaggeration: number;
+    /** A lake: grid points marked 1 are flattened to `levelM`. */
+    lake?: { mask: Uint8Array; levelM: number };
+  },
 ): SurfaceArrays {
   const factor = options.upsample;
   const cols = (grid.cols - 1) * factor + 1;
@@ -132,12 +140,21 @@ export function buildSurface(
   const heights = new Float32Array(cols * rows);
   const slopes = new Float32Array(cols * rows * 3);
   const uvs = new Float32Array(cols * rows * 2);
+  const wet = new Float32Array(cols * rows);
+  const { lake } = options;
+  /** A vertex is wet when every grid point around it is. */
+  const isWet = (c: number, r: number): boolean =>
+    lake !== undefined &&
+    [Math.floor(r / factor), Math.ceil(r / factor)].every((y) =>
+      [Math.floor(c / factor), Math.ceil(c / factor)].every((x) => lake.mask[y * grid.cols + x] === 1),
+    );
   let minM = Infinity;
   let maxM = -Infinity;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const i = r * cols + c;
-      const m = sampleHeightM(grid, c / factor, r / factor) - options.zeroM;
+      wet[i] = isWet(c, r) ? 1 : 0;
+      const m = (wet[i] ? lake!.levelM : sampleHeightM(grid, c / factor, r / factor)) - options.zeroM;
       heights[i] = m;
       minM = Math.min(minM, heights[i]);
       maxM = Math.max(maxM, heights[i]);
@@ -167,5 +184,5 @@ export function buildSurface(
       n += 6;
     }
   }
-  return { cols, rows, positions, heights, slopes, uvs, indices, minM, maxM };
+  return { cols, rows, positions, heights, slopes, uvs, indices, minM, maxM, wet };
 }

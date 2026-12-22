@@ -58,5 +58,10 @@ export interface BakedTerrain {
   /** Row by row from the north-west corner. */
   heights: number[];
   /** Starting values for a viewer. Not part of the data. */
-  hints: { exaggeration: number; contourStepM: number };
+  hints: {
+    exaggeration: number;
+    contourStepM: number;
+    /** Height in metres where the block should end, if you chose one. */
+    baseM?: number;
+  };
 }

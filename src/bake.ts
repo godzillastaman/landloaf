@@ -1,5 +1,5 @@
 import { chooseSource, type Sources } from './choose.js';
-import { makeGrid } from './grid.js';
+import { SAMPLES_PER_POINT, makeGrid } from './grid.js';
 import { createHttp, type Http } from './http.js';
 import { createGlo30 } from './sources/glo30.js';
 import { createTerrainTiles } from './sources/terrain-tiles.js';
@@ -12,6 +12,10 @@ export interface BakeOptions {
   /** Cells along the longer side. 16 to 512. Default 128. */
   cells?: number;
   name?: string;
+  /** Height step stored in the file, in metres. Default: 0.1 for flat areas, else 1. */
+  unitM?: number;
+  /** Height in metres where the sides of the block end (0 is sea level). Default: just under the lowest point. */
+  baseM?: number;
   /** Skip the automatic choice. */
   source?: SourceId;
   http?: Http;
@@ -23,6 +27,8 @@ export async function bake(options: BakeOptions): Promise<BakedTerrain> {
   const bounds = validateBounds(options.bounds);
   const cells = options.cells ?? 128;
   if (!(Number.isInteger(cells) && cells >= 16 && cells <= 512)) throw new Error('cells must be an integer from 16 to 512.');
+  if (options.unitM !== undefined && !(options.unitM > 0)) throw new Error('unitM must be more than 0.');
+  if (options.baseM !== undefined && !Number.isFinite(options.baseM)) throw new Error('baseM must be a number of metres.');
   const http = options.http ?? createHttp();
   const sources = options.sources ?? { glo30: createGlo30(http), 'terrain-tiles': createTerrainTiles(http) };
 
@@ -40,10 +46,13 @@ export async function bake(options: BakeOptions): Promise<BakedTerrain> {
     values = await sources[id].sample(grid.points, ctx);
   }
 
-  // Average the four sub-samples of each grid point.
+  // Average the sub-samples of each grid point.
   const meters = new Float32Array(grid.cols * grid.rows);
-  for (let i = 0; i < meters.length; i++)
-    meters[i] = (values[i * 4]! + values[i * 4 + 1]! + values[i * 4 + 2]! + values[i * 4 + 3]!) / 4;
+  for (let i = 0; i < meters.length; i++) {
+    let sum = 0;
+    for (let j = 0; j < SAMPLES_PER_POINT; j++) sum += values[i * SAMPLES_PER_POINT + j]!;
+    meters[i] = sum / SAMPLES_PER_POINT;
+  }
   let lo = Infinity;
   let hi = -Infinity;
   for (const m of meters) {
@@ -51,7 +60,7 @@ export async function bake(options: BakeOptions): Promise<BakedTerrain> {
     if (m > hi) hi = m;
   }
   // Flat areas keep tenths of a metre; mountains do not need them.
-  const unitM = hi - lo < 120 ? 0.1 : 1;
+  const unitM = options.unitM ?? (hi - lo < 120 ? 0.1 : 1);
   const minM = Math.round(Math.floor(lo / unitM) * unitM * 10) / 10;
   const maxM = Math.round(Math.ceil(hi / unitM) * unitM * 10) / 10;
   const range = Math.max(maxM - minM, 1);
@@ -74,6 +83,7 @@ export async function bake(options: BakeOptions): Promise<BakedTerrain> {
     hints: {
       exaggeration: Math.round(Math.min(30, Math.max(1, (0.1 * longM) / range)) * 2) / 2,
       contourStepM: chooseContourStepM(range, 20),
+      ...(options.baseM === undefined ? {} : { baseM: options.baseM }),
     },
   };
 }

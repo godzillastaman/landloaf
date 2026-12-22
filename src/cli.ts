@@ -12,7 +12,7 @@ async function main(): Promise<void> {
   if (plan === 'version') return void process.stdout.write(`${pkg.version}\n`);
 
   const http = createHttp();
-  const data = await bake({ bounds: plan.bounds, cells: plan.cells, name: plan.name, source: plan.source, http });
+  const data = await bake({ bounds: plan.bounds, cells: plan.cells, name: plan.name, source: plan.source, unitM: plan.unitM, baseM: plan.baseM, http });
   const json = JSON.stringify(data);
   writeFileSync(plan.out, json);
   const kb = (n: number): string => (n / 1024).toFixed(1);

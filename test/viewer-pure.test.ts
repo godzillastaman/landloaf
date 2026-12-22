@@ -3,7 +3,7 @@ import type { BakedTerrain } from '../src/types.js';
 import { CONTOUR_STEPS_M, chooseContourStepM } from '../src/viewer/contour.js';
 import { buildSurface, gridFromBaked, heightAtScene, sampleHeightM } from '../src/viewer/surface.js';
 import { THEMES, getTheme } from '../src/viewer/themes.js';
-import { detectWaterLevelM } from '../src/viewer/water.js';
+import { detectWaterLevelM, lakeMask } from '../src/viewer/water.js';
 
 function terrain(over: Partial<BakedTerrain> & { heights: number[]; cols: number; rows: number }): BakedTerrain {
   return {
@@ -82,6 +82,25 @@ describe('water level', () => {
     const heights = [...Array(20).fill(300), ...spread(79).slice(0, 80)];
     const t = terrain({ cols: 10, rows: 10, minM: 100, maxM: 400, unitM: 1, heights });
     expect(detectWaterLevelM(t)).toBeNull();
+  });
+});
+
+describe('lake area', () => {
+  // 7×5: a lake on the left, a ridge, then low fields at the same height on the right
+  const row = [6, 6, 6, 20, 6, 4, 4];
+  const heights = [...row, ...row, ...row, ...row, ...row];
+  heights[2 * 7 + 1] = 7; // a speck in the middle of the lake
+
+  it('wets only the largest connected flat area, specks included', () => {
+    const mask = lakeMask(7, heights, 6);
+    expect([...mask.slice(14, 21)]).toEqual([1, 1, 1, 0, 0, 0, 0]);
+  });
+
+  it('flattens the lake to one level', () => {
+    const grid = { cols: 7, rows: 5, heightsM: heights, x0: 0, z0: 0, cellX: 1, cellZ: 1, yPerM: 1 };
+    const a = buildSurface(grid, { zeroM: 4, upsample: 3, slopeExaggeration: 1, lake: { mask: lakeMask(7, heights, 6), levelM: 6 } });
+    for (let i = 0; i < a.wet.length; i++) if (a.wet[i]) expect(a.heights[i]).toBe(2);
+    expect(a.wet.some((w) => w === 1)).toBe(true);
   });
 });
 

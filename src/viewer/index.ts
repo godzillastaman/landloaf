@@ -12,7 +12,7 @@ export {
   type ThemeStop,
 } from './themes.js';
 export { chooseContourStepM, CONTOUR_STEPS_M } from './contour.js';
-export { detectWaterLevelM } from './water.js';
+export { detectWater, detectWaterLevelM, lakeMask, type DetectedWater } from './water.js';
 export {
   buildSurface,
   gridFromBaked,

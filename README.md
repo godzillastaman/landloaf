@@ -13,7 +13,7 @@ This writes `naganuma.json`: a grid of heights plus where the data came from. A 
 - `--bounds S,W,N,E` (degrees), or
 - `--center LAT,LON --size 7km`. Lengths need a unit (`500m`, `7km`); a bare number is refused.
 
-Other options: `--cells` (16–512, default 128), `--name`, `--out`, `--source glo30|terrain-tiles`.
+Other options: `--cells` (16–512, default 128), `--unit` (height step in metres), `--base sea` or `--base 500` (where the sides of the block end), `--name`, `--out`, `--source glo30|terrain-tiles`.
 
 ## File size
 
@@ -22,10 +22,10 @@ The size follows `--cells`, not the area. Measured on a 7 km area (Copernicus GL
 | `--cells` | grid | JSON | gzip |
 | --- | --- | --- | --- |
 | 48 | 49×49 | 8.5 KB | 3.5 KB |
-| 96 | 97×97 | 31.4 KB | 10.9 KB |
+| 96 | 97×97 | 31.3 KB | 10.9 KB |
 | 128 (default) | 129×129 | 55.1 KB | 18.0 KB |
 | 192 | 193×193 | 122.3 KB | 37.0 KB |
-| 256 | 257×257 | 216.3 KB | 62.0 KB |
+| 256 | 257×257 | 216.3 KB | 62.2 KB |
 
 A few KB needs about 48 cells. The default gives tens of KB. Binary packing or delta coding saved only 5–15% in a test, so the file stays plain JSON.
 
@@ -42,27 +42,39 @@ Each file carries the attribution text you must show. Copernicus asks you to pas
 
 ## Viewer
 
-`/viewer` draws a baked file with three.js. It makes no terrain or tile requests: it only reads the file you give it.
+`landloaf/viewer` draws a baked file with three.js. It makes no terrain or tile requests: it only reads the file you give it.
 
 ```ts
 import { mountTerrain } from 'landloaf/viewer';
 
 const terrain = await (await fetch('/naganuma.json')).json();
 const viewer = mountTerrain(document.querySelector('#stage')!, terrain, {
-  theme: 'shore',      // shore | canyon | sunset | rcc | mono, or your own Theme
-  contours: true,      // lines drawn in the fragment shader, same width at any angle
-  water: 'auto',       // 'auto' | metres | false
+  theme: 'frost',   // frost | paper | signal | shore | canyon | sunset, or your own Theme
+  water: 'auto',    // 'auto' | metres | false
 });
-viewer.terrain.update({ theme: 'mono' });  // change options without rebuilding
+viewer.terrain.update({ theme: 'paper' });
 ```
 
 Already have a scene? Use `createTerrain(terrain, options)` and add `handle.object` to it.
 
+### Themes
+
+`frost` (the default, dark), `paper` (light) and `signal` take their colours from a page: `surfaceTheme({ background, foreground, low, mid, high })` makes the same look from yours. `shore`, `canyon` and `sunset` colour the ground by height.
+
+### Lining it up with your own drawing
+
+- `toScene(lat, lon)` and `yPerM` put the terrain in your coordinates. `zeroM` sets the height that sits at y = 0.
+- `handle.sample(x, z)` gives the ground height under a scene point, and `handle.project(lat, lon)` the scene position of a place.
+- `line` draws a soft shadow on the ground under your route. `overlayOnTop` keeps what you draw next in front of the hills.
+- Already have a height grid in scene units? Pass it instead of a file (`HeightGrid`).
+
+Drawing the route itself is not part of landloaf yet.
+
+### Notes
+
 - `three` is a peer dependency (optional). Developed and tested against 0.186.
-- Colours are plain hex values in `THEMES`. Passing your own `Theme` object works; reading them from CSS variables is not built yet.
-- Water is a flat transparent surface at one level. `'auto'` guesses it: the most common height if it covers at least 8% of the area, else 0 m if the area crosses sea level. It is a guess, so pass a number when you know the level (`autoWaterLevelM` tells you what it found, or `null`).
-- GLO-30 is noisy over open water (about ±1 m). With a strong vertical exaggeration a lake can look speckled. Lower the exaggeration or set `water` to a level a little above the surface.
-- The frosted-glass look from the early demos is not included.
+- Water is a flat transparent surface at one level. `'auto'` guesses it, so pass a number when you know the level. A lake covers only its own connected flat area; a number or the sea covers everything at or under the level (`waterExtent` chooses).
+- GLO-30 is noisy over open water (about ±1 m). With a strong vertical exaggeration a lake can look speckled.
 - Needs WebGL 2. The GLSL material does not run on the WebGPU renderer yet.
 
 To try it: `npm run demo` writes `demo/dist/index.html`, one file with five baked places inside. Open it by double-click.
@@ -79,7 +91,7 @@ You can add your own source: implement `ElevationSource` (one `sample()` functio
 
 ## Requirements
 
-Node.js 22 or later. Tests and a real bake pass on 22, 24 and 26. The code also ran on 20.19, but Node 20 reached end of life on 2026-04-30, so it is not supported.
+Node.js 22 or later.
 
 ## Status
 

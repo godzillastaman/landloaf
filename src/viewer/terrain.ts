@@ -13,13 +13,15 @@ import {
   sceneProjection,
 } from './surface.js';
 import { type ColorValue, type Theme, type ThemeId, type ThemeStop, getTheme } from './themes.js';
-import { detectWaterLevelM } from './water.js';
+import { detectWater, lakeMask } from './water.js';
 
 export interface ContourOptions {
   /** Spacing in metres. Default: the smallest round value that keeps to `maxLevels`. */
   stepM?: number;
   /** Most lines over the range. Default 24, or 18 with `light`. */
   maxLevels?: number;
+  /** A height that a line passes through; the others are steps from it. Default 0 m. */
+  baseM?: number;
   /** Outside this range only every 5th line is drawn. Default: the whole terrain. */
   floorM?: number;
   ceilM?: number;
@@ -37,6 +39,18 @@ export interface TerrainOptions extends PlacementOptions {
    * `false` draws none. Default `false`.
    */
   water?: 'auto' | number | false;
+  /**
+   * `'lake'` wets only the connected flat area at the level, `'below'` everything at or under it.
+   * Default: `'lake'` for a lake that `'auto'` found, else `'below'`.
+   */
+  waterExtent?: 'lake' | 'below';
+  /**
+   * Height in metres where the sides end, such as 0 for sea level. Never higher than
+   * `baseThickness` under the lowest point. Default: the file's `hints.baseM`, if any.
+   */
+  baseM?: number;
+  /** How far the sides reach under the lowest point, in scene units. Default 1.5. */
+  baseThickness?: number;
   /** Height in metres that sits at y = 0 and starts the colour ramp. Default: the lowest point. */
   zeroM?: number;
   /** Height at the end of the colour ramp. Default: the highest point. */
@@ -86,6 +100,8 @@ const SHADE = { exaggeration: 2.5, min: 0.55, max: 1.35 };
 const BASE_THICKNESS = 1.5;
 const UPSAMPLE = 3;
 const LINE_SHADOW = { width: 5, blur: 1.6 };
+/** Scene units the water sits above the ground it covers, so the two do not flicker. */
+const WATER_LIFT = 0.08;
 const SIDE_LEVELS = [1, 0.62, 0.78, 0.9];
 const MAX_LEVELS_LIGHT = 18;
 
@@ -156,7 +172,8 @@ function isBaked(source: BakedTerrain | HeightGrid): source is BakedTerrain {
 
 export function createTerrain(source: BakedTerrain | HeightGrid, options: TerrainOptions = {}): TerrainHandle {
   let opts: TerrainOptions = { ...options };
-  const autoWaterLevelM = isBaked(source) ? detectWaterLevelM(source) : null;
+  const autoWater = isBaked(source) ? detectWater(source) : null;
+  const autoWaterLevelM = autoWater?.levelM ?? null;
   const object = new THREE.Group();
   const background = new THREE.Color();
   let appear = 1;
@@ -171,7 +188,13 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
     let lowM = Infinity;
     for (let i = 0; i < grid.heightsM.length; i++) lowM = Math.min(lowM, grid.heightsM[i]);
     const zeroM = opts.zeroM ?? lowM;
+    const wanted = opts.water ?? false;
+    const levelM = wanted === 'auto' ? autoWaterLevelM : wanted === false ? null : wanted;
+    const extent = opts.waterExtent ?? (wanted === 'auto' && autoWater?.kind === 'lake' ? 'lake' : 'below');
+    const lake =
+      levelM !== null && extent === 'lake' ? { levelM, mask: lakeMask(grid.cols, grid.heightsM, levelM) } : undefined;
     const surface: SurfaceArrays = buildSurface(grid, {
+      lake,
       zeroM,
       upsample: opts.light ? 1 : UPSAMPLE,
       slopeExaggeration: SHADE.exaggeration,
@@ -193,6 +216,7 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute('heightM', new THREE.BufferAttribute(surface.heights, 1));
     geometry.setAttribute('slope', new THREE.BufferAttribute(surface.slopes, 3));
+    geometry.setAttribute('wet', new THREE.BufferAttribute(surface.wet, 1));
     geometry.setAttribute('uv', new THREE.BufferAttribute(surface.uvs, 2));
     geometry.setIndex(new THREE.BufferAttribute(surface.indices, 1));
 
@@ -211,7 +235,7 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
     // every other uniform is filled by paint() before the first frame
     for (const name of [
       'uAbove', 'uAboveAt', 'uBelow', 'uBelowAt', 'uGround', 'uLine', 'uLineMode', 'uTint', 'uBase', 'uDomain',
-      'uLevel', 'uWaterOn', 'uLines', 'uStep', 'uOffset', 'uFloor', 'uCeil', 'uPixelRatio', 'uLineWidth',
+      'uLevel', 'uWaterOn', 'uLake', 'uLines', 'uStep', 'uOffset', 'uFloor', 'uCeil', 'uPixelRatio', 'uLineWidth',
       'uMajorWidth', 'uLineOpacity', 'uMajorOpacity', 'uMajorEvery', 'uShadeMin', 'uShadeMax', 'uShadow', 'uBg',
       'uAppear', 'uMinM', 'uSpanM',
     ])
@@ -234,7 +258,9 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
     // sides: from the edge of the surface down to a flat bottom
     const floorM = contourOptions(opts).floorM;
     const lowest = Math.min(surface.minM, floorM === undefined ? Infinity : floorM - zeroM);
-    const baseY = lowest * grid.yPerM - BASE_THICKNESS;
+    const baseM = opts.baseM ?? (isBaked(source) ? source.hints.baseM : undefined);
+    const underLowest = lowest * grid.yPerM - (opts.baseThickness ?? BASE_THICKNESS);
+    const baseY = baseM === undefined ? underLowest : Math.min((baseM - zeroM) * grid.yPerM, underLowest);
     const edge: number[] = [];
     for (let c = 0; c < cols; c++) edge.push(c);
     for (let r = 1; r < rows; r++) edge.push(r * cols + cols - 1);
@@ -285,8 +311,24 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       group.add(floor);
     }
 
+    // a lake is drawn over its own cells only; otherwise the surface covers the whole area
+    let waterShape: THREE.BufferGeometry;
+    if (lake) {
+      const flat = positions.slice();
+      for (let i = 1; i < flat.length; i += 3) flat[i] = 0;
+      const index: number[] = [];
+      for (let i = 0; i < surface.indices.length; i += 3) {
+        const corners3 = surface.indices.subarray(i, i + 3);
+        if (corners3.every((v) => surface.wet[v] === 1)) index.push(...corners3);
+      }
+      waterShape = new THREE.BufferGeometry();
+      waterShape.setAttribute('position', new THREE.BufferAttribute(flat, 3));
+      waterShape.setIndex(index);
+    } else {
+      waterShape = new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2).translate(centerX, 0, centerZ);
+    }
     const water = new THREE.Mesh(
-      track(new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2)),
+      track(waterShape),
       track(
         new THREE.MeshBasicMaterial({
           transparent: true,
@@ -298,7 +340,6 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
         }),
       ),
     );
-    water.position.set(centerX, 0, centerZ);
     water.renderOrder = 1;
     group.add(water);
 
@@ -322,6 +363,8 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       sides,
       floor,
       water,
+      levelM,
+      lake: lake !== undefined,
       dispose() {
         object.remove(group);
         for (const item of disposables) item.dispose();
@@ -341,10 +384,10 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
     stepM =
       contour.stepM ??
       chooseContourStepM(ceilM - floorM, contour.maxLevels ?? (opts.light ? MAX_LEVELS_LIGHT : MAX_LEVELS));
-    const wanted = opts.water ?? false;
-    waterM = wanted === 'auto' ? autoWaterLevelM : wanted === false ? null : wanted;
+    waterM = built.levelM;
     const level = waterM === null ? 0 : waterM - zeroM;
-    const rampBase = waterM === null ? 0 : Math.max(level, surface.minM);
+    // the sea starts the ramp at its surface; dry ground beside a lake can lie lower than the lake
+    const rampBase = waterM === null || built.lake ? 0 : Math.max(level, surface.minM);
     const rampTop = opts.rampTopM === undefined ? surface.maxM : opts.rampTopM - zeroM;
 
     background.copy(toColor(theme.background));
@@ -365,9 +408,10 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       uDomain: Math.max(rampTop - rampBase, 0.1),
       uLevel: level,
       uWaterOn: waterM === null ? 0 : 1,
+      uLake: built.lake ? 1 : 0,
       uLines: opts.contours === false ? 0 : 1,
       uStep: stepM,
-      uOffset: zeroM,
+      uOffset: zeroM - (contour.baseM ?? 0),
       uFloor: floorM - zeroM,
       uCeil: ceilM - zeroM,
       uPixelRatio: opts.pixelRatio ?? 1,
@@ -405,8 +449,7 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
     if (waterM !== null) {
       water.material.color.copy(toColor(theme.water));
       // lift a hair so a flat lake at exactly this height does not flicker against it
-      const lift = Math.max((surface.maxM - surface.minM) * 0.0005, 0.05);
-      water.position.y = (level + lift) * grid.yPerM;
+      water.position.y = level * grid.yPerM + WATER_LIFT;
     }
     object.visible = appear > 0;
   }
@@ -426,7 +469,7 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
   };
 
   /** Options that change the geometry, not only the paint. */
-  const SHAPE = ['exaggeration', 'yPerM', 'widthUnits', 'toScene', 'zeroM', 'line', 'light', 'overlayOnTop'] as const;
+  const SHAPE = ['exaggeration', 'yPerM', 'widthUnits', 'toScene', 'zeroM', 'line', 'light', 'overlayOnTop', 'water', 'waterExtent', 'baseThickness', 'baseM'] as const;
 
   return {
     object,

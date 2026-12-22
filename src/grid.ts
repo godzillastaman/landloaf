@@ -9,9 +9,14 @@ export interface Grid {
   cellM: number;
   cols: number;
   rows: number;
-  /** Four sample points per grid point (a 2×2 pattern inside the cell), row by row. */
+  /** SAMPLES_PER_POINT sample points per grid point (a 3×3 pattern inside the cell), row by row. */
   points: LatLon[];
 }
+
+/** Sub-samples per side that are averaged into one grid point, so roofs and trees show less. */
+const SUBSAMPLES = 3;
+export const SAMPLES_PER_POINT = SUBSAMPLES * SUBSAMPLES;
+const OFFSETS = Array.from({ length: SUBSAMPLES }, (_, i) => (i + 0.5) / SUBSAMPLES - 0.5);
 
 /** `cells` is the number of cells along the longer side. */
 export function makeGrid(bounds: Bounds, cells: number): Grid {
@@ -25,8 +30,8 @@ export function makeGrid(bounds: Bounds, cells: number): Grid {
   const points: LatLon[] = [];
   for (let r = 0; r < rows; r++)
     for (let c = 0; c < cols; c++)
-      for (const oy of [-0.25, 0.25])
-        for (const ox of [-0.25, 0.25])
+      for (const oy of OFFSETS)
+        for (const ox of OFFSETS)
           points.push([
             north - ((r + oy) / (rows - 1)) * (north - south),
             west + ((c + ox) / (cols - 1)) * (east - west),

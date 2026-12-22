@@ -7,6 +7,8 @@ export interface CliPlan {
   cells: number;
   name: string;
   source?: SourceId;
+  unitM?: number;
+  baseM?: number;
   out: string;
 }
 
@@ -18,6 +20,8 @@ Pick the area one of two ways:
 
 Options:
   --cells N      cells along the longer side, 16 to 512 (default 128)
+  --unit M       height step in metres (default: 0.1 if the area spans under 120 m, else 1)
+  --base WHERE   where the sides end: sea, or a height in metres (default: just under the lowest point)
   --name NAME    name stored in the file (default: terrain)
   --out FILE     output file (default: NAME.json)
   --source ID    glo30 or terrain-tiles (default: chosen automatically)
@@ -39,6 +43,8 @@ export function resolveArgs(argv: string[]): CliPlan | 'help' | 'version' {
       center: { type: 'string' },
       size: { type: 'string' },
       cells: { type: 'string' },
+      unit: { type: 'string' },
+      base: { type: 'string' },
       name: { type: 'string' },
       out: { type: 'string', short: 'o' },
       source: { type: 'string' },
@@ -64,6 +70,12 @@ export function resolveArgs(argv: string[]): CliPlan | 'help' | 'version' {
   const cells = values.cells === undefined ? 128 : Number(values.cells);
   if (!(Number.isInteger(cells) && cells >= 16 && cells <= 512)) throw new Error('--cells must be an integer from 16 to 512.');
 
+  const unitM = values.unit === undefined ? undefined : Number(values.unit);
+  if (unitM !== undefined && !(unitM > 0)) throw new Error('--unit must be a number of metres above 0, for example 0.1.');
+
+  const baseM = values.base === undefined ? undefined : values.base === 'sea' ? 0 : Number(values.base || NaN);
+  if (baseM !== undefined && !Number.isFinite(baseM)) throw new Error('--base must be sea or a height in metres, for example --base 0.');
+
   const name = values.name ?? 'terrain';
   if (!/^[\w-]+$/.test(name)) throw new Error('--name may only contain letters, digits, _ and -.');
 
@@ -73,5 +85,5 @@ export function resolveArgs(argv: string[]): CliPlan | 'help' | 'version' {
     source = values.source;
   }
 
-  return { bounds, cells, name, source, out: values.out ?? `${name}.json` };
+  return { bounds, cells, name, source, unitM, baseM, out: values.out ?? `${name}.json` };
 }

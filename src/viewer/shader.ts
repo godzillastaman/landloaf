@@ -7,6 +7,8 @@ export const MAX_STOPS = 8;
 
 export const VERTEX = /* glsl */ `
 attribute float heightM;
+attribute float wet;
+varying float vWet;
 attribute vec3 slope;
 varying float vHeight;
 varying vec3 vSlope;
@@ -14,6 +16,7 @@ varying vec2 vUv;
 #include <fog_pars_vertex>
 void main() {
   vHeight = heightM;
+  vWet = wet;
   vSlope = slope;
   vUv = uv;
   vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
@@ -36,6 +39,8 @@ uniform float uBase;
 uniform float uDomain;
 uniform float uLevel;
 uniform float uWaterOn;
+uniform float uLake;
+varying float vWet;
 uniform float uLines;
 uniform float uStep;
 uniform float uOffset;
@@ -71,7 +76,7 @@ vec3 ramp(vec3 colors[MAX_STOPS], float at[MAX_STOPS], float t) {
 }
 
 void main() {
-  bool under = uWaterOn > 0.5 && vHeight <= uLevel;
+  bool under = uWaterOn > 0.5 && (uLake > 0.5 ? vWet > 0.5 : vHeight <= uLevel);
   float t = clamp((vHeight - uBase) / uDomain, 0.0, 1.0);
   vec3 tone = under
     ? ramp(uBelow, uBelowAt, clamp((vHeight - uMinM) / max(uLevel - uMinM, 1e-6), 0.0, 1.0))

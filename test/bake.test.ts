@@ -135,6 +135,13 @@ describe('bake', () => {
     expect(tall.hints.contourStepM).toBeGreaterThanOrEqual(100);
   });
 
+  it('stores the height step you ask for', async () => {
+    const sources = { glo30: fakeSource('glo30', 5.3), 'terrain-tiles': fakeSource('terrain-tiles', 0) };
+    const t = await bake({ bounds: area, cells: 32, source: 'glo30', unitM: 0.5, sources });
+    expect(t.unitM).toBe(0.5);
+    expect(t.minM).toBe(5);
+  });
+
   it('rejects a bad number of cells', async () => {
     const sources: Sources = { glo30: fakeSource('glo30', 1), 'terrain-tiles': fakeSource('terrain-tiles', 1) };
     await expect(bake({ bounds: area, cells: 8, sources })).rejects.toThrow(/16 to 512/);

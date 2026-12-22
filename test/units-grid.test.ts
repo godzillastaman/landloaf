@@ -44,10 +44,10 @@ describe('bounds', () => {
 });
 
 describe('makeGrid', () => {
-  it('gives about `cells` cells on the long side and four samples per point', () => {
+  it('gives about `cells` cells on the long side and nine samples per point', () => {
     const g = makeGrid([38.2, 140.7, 38.4, 141.0], 100);
     expect(Math.max(g.cols, g.rows)).toBe(101);
-    expect(g.points).toHaveLength(g.cols * g.rows * 4);
+    expect(g.points).toHaveLength(g.cols * g.rows * 9);
     expect(g.widthM).toBeGreaterThan(g.depthM * 0.9);
   });
   it('starts at the north-west corner', () => {
