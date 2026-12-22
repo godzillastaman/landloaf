@@ -24,7 +24,7 @@
   "license": "MIT",
   "type": "module",
   "bin": {
-    "landloaf": "./dist/cli.mjs"
+    "landloaf": "dist/cli.mjs"
   },
   "exports": {
     ".": {
@@ -57,8 +57,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "demo": "node demo/build.mjs",
-    "prepare": "tsdown",
-    "prepublishOnly": "npm run typecheck && npm test"
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
