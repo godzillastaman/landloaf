@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `setAppear`, `setFrameFade` and `update` no longer overwrite `object.visible`.
+
 ## 0.0.2
 
 The default picture is the same as in 0.0.1.

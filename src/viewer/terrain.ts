@@ -440,6 +440,7 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       cast,
       water,
       levelM,
+      group,
       lake: lake !== undefined,
       rocks,
       dispose() {
@@ -543,7 +544,8 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       // lift a hair so a flat lake at exactly this height does not flicker against it
       water.position.y = level * grid.yPerM + WATER_LIFT;
     }
-    object.visible = appear > 0;
+    // the inner group, so that `object.visible` stays yours
+    built.group.visible = appear > 0;
   }
 
   const size = { width: 0, depth: 0, height: 0, floorY: 0, topY: 0 };
