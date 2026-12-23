@@ -96,6 +96,56 @@ Already have a scene? Use `createTerrain(terrain, options)` and add `handle.obje
 
 `frost` (the default, dark), `paper` (light) and `signal` take their colours from a page: `surfaceTheme({ background, foreground, low, mid, high })` makes the same look from yours. `shore`, `canyon` and `sunset` colour the ground by height.
 
+### Options
+
+All optional. They work with `mountTerrain` and `createTerrain`, and `handle.update()` changes them later.
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `theme` | `'frost'` | A built-in name or your own `Theme` |
+| `color` | `true` | Colour the ground by height |
+| `contours` | `true` | `false`, or `{ stepM, maxLevels, baseM, floorM, ceilM }` |
+| `water` | from the file, else none (`mountTerrain`: `'auto'`) | `'auto'`, a level in metres, or `false` |
+| `waterExtent` | chosen for you | `'lake'`, `'sea'` or `'below'` |
+| `exaggeration` | from the file | Vertical exaggeration |
+| `sun` | `{ azimuth: 315, altitude: 45 }` | Where the light comes from, in degrees. Azimuth is clockwise from north, as in GDAL's hillshade |
+| `shade` | `{ min: 0.55, max: 1.35 }` | Darkest and brightest a slope gets |
+| `quality` | `'high'` | `'low'` turns off smoothing and soft shadows and draws fewer lines |
+| `upsample` | `3` (`1` when low) | Points drawn per grid cell along each side, 1 to 8. A 257×257 grid at 3 is about 590,000 vertices |
+| `receiveShadow` | `false` | Show the shadows your objects cast. See below |
+| `geology` | `true` | Colour the sides by rock, if the file has it |
+| `baseM` | from the file | Height where the sides end |
+| `baseThickness` | `1.5`, or `6` with geology | How far the sides reach under the lowest point |
+
+`mountTerrain` also takes `background`, `autoRotate` and `preserveDrawingBuffer`.
+
+To line the terrain up with your own drawing:
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `widthUnits` | `100` | Width of the area in your scene |
+| `toScene` | a straight stretch | Your own `(lat, lon)` to `{ x, z }` projection |
+| `yPerM` | from `exaggeration` | Height in scene units per metre |
+| `zeroM` | lowest point | Height that sits at y = 0 |
+| `rampTopM` | highest point | Height at the end of the colour ramp |
+| `line` | none | A soft shadow under your route |
+| `overlayOnTop` | `false` | Keep what you draw next in front of the hills |
+| `pixelRatio` | `1` (`mountTerrain`: the screen's, up to 2) | Keeps lines their width on sharp screens |
+
+`light: true` still works and means `quality: 'low'`.
+
+### Shadows of your objects
+
+With `receiveShadow: true`, trees and buildings you add to the scene cast shadows on the ground. The rest is plain three.js:
+
+```ts
+renderer.shadowMap.enabled = true;
+building.castShadow = true;
+sunLight.castShadow = true; // size sunLight.shadow.camera to cover the terrain
+```
+
+`sun` shades the slopes only. It does not move your lights.
+
 ### Lining it up with your own drawing
 
 - `toScene(lat, lon)` and `yPerM` put the terrain in your coordinates. `zeroM` sets the height that sits at y = 0.
@@ -122,7 +172,26 @@ To try it: `npm run demo` writes `demo/dist/index.html`, one file with six baked
 - The automatic sea check treats anything below −10 m as sea, so low ground such as the Caspian shore also goes to Terrain Tiles.
 - Antarctica and ice sheets: not checked.
 
-You can add your own source: implement `ElevationSource` (one `sample()` function) and pass it to `bake()`. MIT licensed, so fork it freely.
+### Your own source
+
+Implement `ElevationSource` (one `sample()` function) and pass it as `source`:
+
+```ts
+import { bake, type ElevationSource } from 'landloaf';
+
+const source: ElevationSource = {
+  id: 'my-survey',
+  label: 'My survey',
+  attribution: 'Text you must show',
+  async sample(points) {
+    return Float32Array.from(points, ([lat, lon]) => heightAt(lat, lon)); // metres
+  },
+};
+
+const terrain = await bake({ bounds: [38.66, 141.09, 38.73, 141.18], source });
+```
+
+Check that the terms of your data let you redistribute a baked file. MIT licensed, so fork it freely.
 
 ## Requirements
 
