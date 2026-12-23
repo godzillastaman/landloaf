@@ -83,7 +83,7 @@ void main() {
     : ramp(uAbove, uAboveAt, t);
   vec3 color = mix(uGround, tone, uTint);
 
-  // One light from the north-west. Flat ground is 1, slopes facing the light are brighter.
+  // One light, from the north-west unless the sun option says otherwise. Flat ground is 1, slopes facing the light are brighter.
   float lit = dot(normalize(vSlope), uLightDir);
   float shade = lit >= uLightDir.y
     ? mix(1.0, uShadeMax, (lit - uLightDir.y) / max(1.0 - uLightDir.y, 0.001))

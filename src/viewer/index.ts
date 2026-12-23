@@ -1,4 +1,5 @@
 export { createTerrain, type ContourOptions, type TerrainHandle, type TerrainOptions } from './terrain.js';
+export type { SunOptions } from './light.js';
 export { mountTerrain, type MountOptions, type Viewer } from './mount.js';
 export {
   THEMES,

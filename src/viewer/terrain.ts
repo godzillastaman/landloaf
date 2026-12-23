@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { BakedTerrain } from '../types.js';
 import { LINE, MAX_LEVELS, chooseContourStepM } from './contour.js';
+import { SUN, type SunOptions, sideLevel, sunDirection } from './light.js';
 import { FRAGMENT, MAX_STOPS, VERTEX } from './shader.js';
 import {
   type GroundPoint,
@@ -66,8 +67,27 @@ export interface TerrainOptions extends PlacementOptions {
    * never hidden behind a hill. Default false.
    */
   overlayOnTop?: boolean;
-  /** For small or slow devices: no smoothing and no shadows. Default false. */
+  /**
+   * `'low'` for small or slow devices: no smoothing, no soft shadows and fewer contour lines.
+   * Default `'high'`.
+   */
+  quality?: 'high' | 'low';
+  /** @deprecated Use `quality: 'low'`. */
   light?: boolean;
+  /**
+   * Points drawn per cell of the grid, along each side: a whole number from 1 (no smoothing) to 8.
+   * A 257×257 grid at 3 is about 590,000 vertices. Default 3, or 1 with `quality: 'low'`.
+   */
+  upsample?: number;
+  /** Where the light on the ground and the sides comes from. Default: north-west, 45° up. */
+  sun?: SunOptions;
+  /** Darkest and brightest a slope gets, as a factor of its colour. Default 0.55 and 1.35. */
+  shade?: { min?: number; max?: number };
+  /**
+   * Show the shadows that your objects cast on the ground. You also need
+   * `renderer.shadowMap.enabled`, and a light and meshes with `castShadow`. Default false.
+   */
+  receiveShadow?: boolean;
   /** Device pixel ratio, so lines keep their width on sharp screens. Default 1. */
   pixelRatio?: number;
 }
@@ -100,19 +120,27 @@ export interface TerrainHandle {
   dispose(): void;
 }
 
-// Light from the north-west, 45° up, like a map.
-const AZIMUTH = (315 * Math.PI) / 180;
-const ALTITUDE = (45 * Math.PI) / 180;
 const SHADE = { exaggeration: 2.5, min: 0.55, max: 1.35 };
 const BASE_THICKNESS = 1.5;
 /** Thicker when the sides carry geology, or the colours would be a hairline. */
 const GEOLOGY_THICKNESS = 6;
 const UPSAMPLE = 3;
+const MAX_UPSAMPLE = 8;
+/** Darkness of a shadow cast by your objects. */
+const CAST_SHADOW = 0.35;
 const LINE_SHADOW = { width: 5, blur: 1.6 };
 /** Scene units the water sits above the ground it covers, so the two do not flicker. */
 const WATER_LIFT = 0.08;
-const SIDE_LEVELS = [1, 0.62, 0.78, 0.9];
 const MAX_LEVELS_LIGHT = 18;
+
+const isLow = (o: TerrainOptions): boolean => (o.quality === undefined ? o.light === true : o.quality === 'low');
+
+function upsampleOf(o: TerrainOptions): number {
+  const factor = o.upsample ?? (isLow(o) ? 1 : UPSAMPLE);
+  if (!(Number.isInteger(factor) && factor >= 1 && factor <= MAX_UPSAMPLE))
+    throw new Error(`upsample must be a whole number from 1 to ${MAX_UPSAMPLE}.`);
+  return factor;
+}
 
 const toColor = (value: ColorValue): THREE.Color => new THREE.Color(value as THREE.Color);
 
@@ -207,7 +235,7 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
     const surface: SurfaceArrays = buildSurface(grid, {
       lake,
       zeroM,
-      upsample: opts.light ? 1 : UPSAMPLE,
+      upsample: upsampleOf(opts),
       slopeExaggeration: SHADE.exaggeration,
     });
     const { cols, rows, positions } = surface;
@@ -231,17 +259,11 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
     geometry.setAttribute('uv', new THREE.BufferAttribute(surface.uvs, 2));
     geometry.setIndex(new THREE.BufferAttribute(surface.indices, 1));
 
-    const shadowMap = opts.line && !opts.light ? track(lineShadowTexture(opts.line, box)) : null;
+    const shadowMap = opts.line && !isLow(opts) ? track(lineShadowTexture(opts.line, box)) : null;
     const uniforms: Record<string, THREE.IUniform> = {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
       uShadowMap: { value: shadowMap },
-      uLightDir: {
-        value: new THREE.Vector3(
-          Math.sin(AZIMUTH) * Math.cos(ALTITUDE),
-          Math.sin(ALTITUDE),
-          -Math.cos(AZIMUTH) * Math.cos(ALTITUDE),
-        ),
-      },
+      uLightDir: { value: new THREE.Vector3() },
     };
     // every other uniform is filled by paint() before the first frame
     for (const name of [
@@ -266,6 +288,34 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
     top.renderOrder = -10;
     group.add(top);
 
+    // shadows of your objects, on a second mesh that shares the surface
+    let cast: THREE.Mesh<THREE.BufferGeometry, THREE.ShadowMaterial> | null = null;
+    if (opts.receiveShadow) {
+      // the normals are only read for the shadow bias; the terrain shader has its own
+      geometry.computeVertexNormals();
+      cast = new THREE.Mesh(
+        geometry,
+        track(
+          new THREE.ShadowMaterial({
+            // blended by hand so it stays in the opaque pass, like the water
+            transparent: false,
+            blending: THREE.CustomBlending,
+            blendSrc: THREE.SrcAlphaFactor,
+            blendDst: THREE.OneMinusSrcAlphaFactor,
+            blendSrcAlpha: THREE.OneFactor,
+            blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+            depthWrite: false,
+            polygonOffset: true,
+            polygonOffsetFactor: -1,
+            polygonOffsetUnits: -1,
+          }),
+        ),
+      );
+      cast.receiveShadow = true;
+      cast.renderOrder = -9.8;
+      group.add(cast);
+    }
+
     // sides: from the edge of the surface down to a flat bottom
     const floorM = contourOptions(opts).floorM;
     const lowest = Math.min(surface.minM, floorM === undefined ? Infinity : floorM - zeroM);
@@ -284,7 +334,7 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       sidePositions.set([x, y, z, x, baseY, z], j * 6);
     });
     const corners = [0, cols - 1, cols + rows - 2, 2 * cols + rows - 3, edge.length - 1];
-    const sides = SIDE_LEVELS.map((_, s) => {
+    const sides = [0, 1, 2, 3].map((s) => {
       const index: number[] = [];
       for (let j = corners[s]; j < corners[s + 1]; j++) {
         const a = j * 2;
@@ -311,7 +361,7 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
     const centerZ = (box.minZ + box.maxZ) / 2;
 
     let floor: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | null = null;
-    if (!opts.light) {
+    if (!isLow(opts)) {
       floor = new THREE.Mesh(
         track(new THREE.PlaneGeometry(width * 1.35, depth * 1.35).rotateX(-Math.PI / 2)),
         track(
@@ -387,6 +437,7 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       material,
       sides,
       floor,
+      cast,
       water,
       levelM,
       lake: lake !== undefined,
@@ -402,14 +453,14 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
 
   /** Push colours and ranges into the materials. Cheap: no geometry is made. */
   function paint(): void {
-    const { surface, zeroM, material, sides, floor, water, grid } = built;
+    const { surface, zeroM, material, sides, floor, cast, water, grid } = built;
     const theme = getTheme(opts.theme ?? 'frost');
     const contour = contourOptions(opts);
     const floorM = contour.floorM ?? surface.minM + zeroM;
     const ceilM = contour.ceilM ?? surface.maxM + zeroM;
     stepM =
       contour.stepM ??
-      chooseContourStepM(ceilM - floorM, contour.maxLevels ?? (opts.light ? MAX_LEVELS_LIGHT : MAX_LEVELS));
+      chooseContourStepM(ceilM - floorM, contour.maxLevels ?? (isLow(opts) ? MAX_LEVELS_LIGHT : MAX_LEVELS));
     waterM = built.levelM;
     const level = waterM === null ? 0 : waterM - zeroM;
     // the sea starts the ramp at its surface; dry ground beside a lake can lie lower than the lake
@@ -446,8 +497,8 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       uLineOpacity: theme.lines.opacity,
       uMajorOpacity: theme.lines.majorOpacity,
       uMajorEvery: LINE.majorEvery,
-      uShadeMin: SHADE.min,
-      uShadeMax: SHADE.max,
+      uShadeMin: opts.shade?.min ?? SHADE.min,
+      uShadeMax: opts.shade?.max ?? SHADE.max,
       uShadow: material.uniforms.uShadowMap.value ? theme.lineShadow : 0,
       uBg: background,
       uAppear: appear,
@@ -455,6 +506,7 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       uSpanM: Math.max(surface.maxM - surface.minM, 0.1),
     };
     for (const [name, value] of Object.entries(values)) material.uniforms[name].value = value;
+    (material.uniforms.uLightDir.value as THREE.Vector3).set(...sunDirection(opts.sun));
 
     const solid = Math.min(1, appear * 1.6);
     const hidden = 1 - solid * (1 - fade);
@@ -462,14 +514,15 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       toColor(value).multiplyScalar(level).lerp(background, hidden);
     sides.forEach((mesh, s) => {
       const { rocks } = built;
-      if (!rocks) mesh.material.color.copy(shaded(theme.side, SIDE_LEVELS[s]));
+      const brightness = sideLevel(s, opts.sun?.azimuth ?? SUN.azimuth);
+      if (!rocks) mesh.material.color.copy(shaded(theme.side, brightness));
       else {
         const colors = mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
         const panels = colors.count / 6;
         const perSide = rocks.length / 4;
         for (let panel = 0; panel < panels; panel++) {
           const rock = rocks[s * perSide + Math.floor(((panel + 0.5) / panels) * perSide)];
-          const c = shaded(rock === 'unknown' ? theme.side : GEOLOGY_COLORS[rock], SIDE_LEVELS[s]);
+          const c = shaded(rock === 'unknown' ? theme.side : GEOLOGY_COLORS[rock], brightness);
           for (let v = 0; v < 6; v++) colors.setXYZ(panel * 6 + v, c.r, c.g, c.b);
         }
         colors.needsUpdate = true;
@@ -477,6 +530,7 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       // a camera outside the block must not have a side in front of the ground
       mesh.visible = fade < 1;
     });
+    if (cast) cast.material.opacity = CAST_SHADOW * solid;
     if (floor) {
       floor.material.color.set(0x000000);
       floor.material.opacity = theme.floorShadow * solid * (1 - fade);
@@ -509,7 +563,7 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
   };
 
   /** Options that change the geometry, not only the paint. */
-  const SHAPE = ['exaggeration', 'yPerM', 'widthUnits', 'toScene', 'zeroM', 'line', 'light', 'overlayOnTop', 'water', 'waterExtent', 'baseThickness', 'baseM', 'geology'] as const;
+  const SHAPE = ['exaggeration', 'yPerM', 'widthUnits', 'toScene', 'zeroM', 'line', 'light', 'quality', 'upsample', 'receiveShadow', 'overlayOnTop', 'water', 'waterExtent', 'baseThickness', 'baseM', 'geology'] as const;
 
   return {
     object,
