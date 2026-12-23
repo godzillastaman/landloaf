@@ -1,12 +1,12 @@
 import { parseArgs } from 'node:util';
 import { boundsFromCenter, parseBounds, parseCenter, parseLength } from './units.js';
-import type { Bounds, SourceId } from './types.js';
+import type { Bounds, BuiltInSourceId } from './types.js';
 
 export interface CliPlan {
   bounds: Bounds;
   cells: number;
   name: string;
-  source?: SourceId;
+  source?: BuiltInSourceId;
   unitM?: number;
   baseM?: number;
   water?: number | false;
@@ -90,7 +90,7 @@ export function resolveArgs(argv: string[]): CliPlan | 'help' | 'version' {
   const name = values.name ?? 'terrain';
   if (!/^[\w-]+$/.test(name)) throw new Error('--name may only contain letters, digits, _ and -.');
 
-  let source: SourceId | undefined;
+  let source: BuiltInSourceId | undefined;
   if (values.source !== undefined) {
     if (values.source !== 'glo30' && values.source !== 'terrain-tiles') throw new Error('--source must be glo30 or terrain-tiles.');
     source = values.source;

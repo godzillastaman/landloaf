@@ -142,6 +142,22 @@ describe('bake', () => {
     expect(t.minM).toBe(5);
   });
 
+  it('bakes from your own source without asking the built-in ones', async () => {
+    const builtIn = fakeSource('terrain-tiles', 0);
+    const own: ElevationSource = {
+      id: 'my-survey',
+      label: 'My survey',
+      attribution: 'me',
+      async sample(points) {
+        return new Float32Array(points.length).fill(42);
+      },
+    };
+    const t = await bake({ bounds: area, cells: 32, source: own, sources: { glo30: builtIn, 'terrain-tiles': builtIn } });
+    expect(t.source).toEqual({ id: 'my-survey', label: 'My survey', reason: 'your own source', attribution: 'me' });
+    expect(t.minM).toBe(42);
+    expect(builtIn.calls).toBe(0);
+  });
+
   it('rejects a bad number of cells', async () => {
     const sources: Sources = { glo30: fakeSource('glo30', 1), 'terrain-tiles': fakeSource('terrain-tiles', 1) };
     await expect(bake({ bounds: area, cells: 8, sources })).rejects.toThrow(/16 to 512/);

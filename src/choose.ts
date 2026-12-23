@@ -1,5 +1,5 @@
 import { makeGrid } from './grid.js';
-import type { Bounds, ElevationSource, SourceId } from './types.js';
+import type { Bounds, BuiltInSourceId, ElevationSource, SourceId } from './types.js';
 
 /** Points lower than this are treated as sea. */
 export const SEA_M = -10;
@@ -8,7 +8,7 @@ export const SEA_SHARE = 0.05;
 /** Above this long side, use Terrain Tiles (fewer, bigger requests). */
 export const WIDE_KM = 50;
 
-export type Sources = Record<SourceId, ElevationSource>;
+export type Sources = Record<BuiltInSourceId, ElevationSource>;
 
 /**
  * Picks the source for an area and says why. The reason is saved in the output.

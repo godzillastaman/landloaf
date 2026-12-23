@@ -4,7 +4,14 @@ import { SAMPLES_PER_POINT, makeGrid } from './grid.js';
 import { createHttp, type Http } from './http.js';
 import { createGlo30 } from './sources/glo30.js';
 import { createTerrainTiles } from './sources/terrain-tiles.js';
-import { NoCoverageError, type BakedTerrain, type Bounds, type SourceId } from './types.js';
+import {
+  NoCoverageError,
+  type BakedTerrain,
+  type Bounds,
+  type BuiltInSourceId,
+  type ElevationSource,
+  type SourceId,
+} from './types.js';
 import { chooseContourStepM } from './viewer/contour.js';
 import { validateBounds } from './units.js';
 
@@ -21,10 +28,10 @@ export interface BakeOptions {
   water?: number | false;
   /** Also record the surface geology along the edge (from Macrostrat). Default false. */
   geology?: boolean;
-  /** Skip the automatic choice. */
-  source?: SourceId;
+  /** Skip the automatic choice: a built-in id, or your own source. */
+  source?: BuiltInSourceId | ElevationSource;
   http?: Http;
-  /** Replace the built-in sources (for tests, or your own). */
+  /** Replace the built-in sources (for tests). To use your own, pass it as `source`. */
   sources?: Sources;
 }
 
@@ -38,18 +45,25 @@ export async function bake(options: BakeOptions): Promise<BakedTerrain> {
   const http = options.http ?? createHttp();
   const sources = options.sources ?? { glo30: createGlo30(http), 'terrain-tiles': createTerrainTiles(http) };
 
-  let { id, reason } = await chooseSource(bounds, sources, options.source);
+  const own = typeof options.source === 'object' ? options.source : undefined;
+  const forced = typeof options.source === 'string' ? options.source : undefined;
+  let id: SourceId;
+  let reason: string;
+  if (own) ({ id, reason } = { id: own.id, reason: 'your own source' });
+  else ({ id, reason } = await chooseSource(bounds, sources, forced));
+  let source = own ?? sources[id as BuiltInSourceId];
   const grid = makeGrid(bounds, cells);
   const ctx = { spacingM: grid.cellM / 2, midLat: grid.midLat };
   let values: Float32Array;
   try {
-    values = await sources[id].sample(grid.points, ctx);
+    values = await source.sample(grid.points, ctx);
   } catch (e) {
     // GLO-30 has no tile here (sea, or a country that is not public). Fall back unless the user forced it.
     if (!(e instanceof NoCoverageError) || options.source) throw e;
     id = 'terrain-tiles';
     reason = 'GLO-30 has no data here';
-    values = await sources[id].sample(grid.points, ctx);
+    source = sources['terrain-tiles'];
+    values = await source.sample(grid.points, ctx);
   }
 
   // Average the sub-samples of each grid point.
@@ -71,8 +85,6 @@ export async function bake(options: BakeOptions): Promise<BakedTerrain> {
   const maxM = Math.round(Math.ceil(hi / unitM) * unitM * 10) / 10;
   const range = Math.max(maxM - minM, 1);
   const longM = Math.max(grid.widthM, grid.depthM);
-  const source = sources[id];
-
   const geology = options.geology ? await fetchGeology(bounds, http) : undefined;
 
   return {

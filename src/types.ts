@@ -4,7 +4,10 @@ export type LatLon = readonly [lat: number, lon: number];
 /** [south, west, north, east] in degrees. */
 export type Bounds = readonly [south: number, west: number, north: number, east: number];
 
-export type SourceId = 'glo30' | 'terrain-tiles';
+export type BuiltInSourceId = 'glo30' | 'terrain-tiles';
+
+/** A built-in source, or the id of your own. */
+export type SourceId = BuiltInSourceId | (string & {});
 
 export interface SampleContext {
   /** Approximate distance between sample points, in metres. */

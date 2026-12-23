@@ -14,5 +14,6 @@ export {
   type ElevationSource,
   type LatLon,
   type SampleContext,
+  type BuiltInSourceId,
   type SourceId,
 } from './types.js';
