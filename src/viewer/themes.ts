@@ -50,7 +50,7 @@ export interface SurfaceColors {
 /** `mono` = grey with pale lines, `two` = cool to warm, `three` = cool, middle, warm. */
 export type SurfaceMode = 'mono' | 'two' | 'three';
 
-// Mixing ratios for dark and light pages. These are the values RaceCircuitCodex ships.
+// Mixing ratios for dark and light pages.
 const DARK = { ground: 0.08, tint: 0.2, lineOpacity: 0.5, majorOpacity: 0.85, side: 0.1, monoLine: 0.3, shadow: 0.55, floor: 0.5 };
 const LIGHT = { ground: 0.05, tint: 0.28, lineOpacity: 0.65, majorOpacity: 0.95, side: 0.16, monoLine: 0.4, shadow: 0.25, floor: 0.16 };
 
