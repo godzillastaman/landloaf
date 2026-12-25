@@ -69,6 +69,8 @@ export interface TerrainOptions extends PlacementOptions {
   rampTopM?: number;
   /** A line in scene coordinates. The ground gets a soft shadow under it. */
   line?: readonly GroundPoint[];
+  /** More lines with the same shadow. These stay open; repeat the first point to close one. */
+  lines?: readonly (readonly GroundPoint[])[];
   /**
    * Clear the depth buffer after the terrain, so whatever you draw next (a route, labels) is
    * never hidden behind a hill. Default false.
@@ -120,6 +122,8 @@ export interface TerrainHandle {
   project(lat: number, lon: number): { x: number; y: number; z: number };
   /** Scene height of a height in metres. */
   heightToY(heightM: number): number;
+  /** The lowest and highest ground of the area, in metres. */
+  readonly heights: { minM: number; maxM: number };
   /** The theme in use. */
   readonly theme: Theme;
   /** Change options without making a new object. */
@@ -179,7 +183,7 @@ interface Box {
   maxZ: number;
 }
 
-function lineShadowTexture(line: readonly GroundPoint[], box: Box): THREE.CanvasTexture {
+function lineShadowTexture(loop: readonly GroundPoint[] | undefined, lines: readonly (readonly GroundPoint[])[], box: Box): THREE.CanvasTexture {
   const size = 512;
   const texture = canvas2d(size, (ctx) => {
     const sx = size / (box.maxX - box.minX);
@@ -190,13 +194,17 @@ function lineShadowTexture(line: readonly GroundPoint[], box: Box): THREE.Canvas
     ctx.filter = `blur(${LINE_SHADOW.blur * sx}px)`;
     ctx.lineWidth = LINE_SHADOW.width * sx;
     ctx.beginPath();
-    line.forEach((p, i) => {
-      const x = (p.x - box.minX) * sx;
-      const y = (p.z - box.minZ) * sz;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    });
-    ctx.closePath();
+    const trace = (points: readonly GroundPoint[], close: boolean): void => {
+      points.forEach((p, i) => {
+        const x = (p.x - box.minX) * sx;
+        const y = (p.z - box.minZ) * sz;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      if (close) ctx.closePath();
+    };
+    if (loop) trace(loop, true);
+    for (const points of lines) trace(points, false);
     ctx.stroke();
   });
   texture.flipY = false;
@@ -287,7 +295,10 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
     geometry.setAttribute('uv', new THREE.BufferAttribute(surface.uvs, 2));
     geometry.setIndex(new THREE.BufferAttribute(surface.indices, 1));
 
-    const shadowMap = opts.line && !isLow(opts) ? track(lineShadowTexture(opts.line, box)) : null;
+    // kept outside the disposables: it is redrawn alone when only the lines change
+    const shadowOf = (): THREE.CanvasTexture | null =>
+      (opts.line || opts.lines?.length) && !isLow(opts) ? lineShadowTexture(opts.line, opts.lines ?? [], box) : null;
+    const shadowMap = shadowOf();
     const uniforms: Record<string, THREE.IUniform> = {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
       uShadowMap: { value: shadowMap },
@@ -473,7 +484,13 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
     }
 
     object.add(group);
+    const redrawShadow = (): void => {
+      material.uniforms.uShadowMap!.value?.dispose();
+      material.uniforms.uShadowMap!.value = shadowOf();
+    };
+    disposables.push({ dispose: () => material.uniforms.uShadowMap!.value?.dispose() });
     return {
+      redrawShadow,
       grid,
       surface,
       zeroM,
@@ -650,7 +667,7 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
   };
 
   /** Options that change the geometry, not only the paint. */
-  const SHAPE = ['exaggeration', 'yPerM', 'widthUnits', 'toScene', 'zeroM', 'line', 'light', 'quality', 'upsample', 'receiveShadow', 'overlayOnTop', 'water', 'waterExtent', 'baseThickness', 'baseM', 'geology'] as const;
+  const SHAPE = ['exaggeration', 'yPerM', 'widthUnits', 'toScene', 'zeroM', 'light', 'quality', 'upsample', 'receiveShadow', 'overlayOnTop', 'water', 'waterExtent', 'baseThickness', 'baseM', 'geology'] as const;
 
   return {
     object,
@@ -668,6 +685,9 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
     },
     sample,
     heightToY: (heightM) => (heightM - built.zeroM) * built.grid.yPerM,
+    get heights() {
+      return { minM: built.surface.minM + built.zeroM, maxM: built.surface.maxM + built.zeroM };
+    },
     get theme() {
       return getTheme(opts.theme ?? 'frost');
     },
@@ -680,12 +700,14 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       const floorChanged =
         patch.contours !== undefined && contourOptions(patch).floorM !== contourOptions(opts).floorM;
       const rebuild = floorChanged || SHAPE.some((key) => patch[key] !== undefined && patch[key] !== opts[key]);
+      // a new line only needs a new shadow, not a new terrain
+      const redraw = (['line', 'lines'] as const).some((key) => patch[key] !== undefined && patch[key] !== opts[key]);
       opts = { ...opts, ...patch };
       if (rebuild) {
         built.dispose();
         built = build();
         measure();
-      }
+      } else if (redraw) built.redrawShadow();
       paint();
     },
     setAppear(amount) {

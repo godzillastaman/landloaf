@@ -165,23 +165,26 @@ To try it: `npm run demo` writes `demo/dist/index.html`, one file with six baked
 
 ## Route
 
-`landloaf/route` draws a line on the terrain: a band coloured by height, a dark pearl edge and a see-through curtain.
+`landloaf/route` draws roads and paths on the terrain, coloured by height. Call it once for each one.
 
 ```ts
 import { addRoute } from 'landloaf/route';
 
-const route = addRoute(viewer.terrain, geojson, { startLine: true });
+const route = addRoute(viewer.terrain, geojson, { style: 'casing' });
 ```
 
 `geojson` is a LineString. A third value in a coordinate is used as its height in metres; without it the line lies on the ground. With your own grid, pass `{ x, z, heightM }` points instead.
 
 | Option | Default | What it does |
 | --- | --- | --- |
+| `style` | `'raised'` | `'raised'`, `'flat'`, `'casing'`, `'dashed'`, `'line'` or `'tube'` |
+| `glow` | `'none'` | `'curtain'` below the road or `'rise'` above it, for any style. Set it road by road |
+| `glowStrength` | `1` | 0 off, 1 the usual, 1.8 strong. `route.setGlowStrength()` changes it |
+| `heightRange` | the area's | `[minM, maxM]` for the first and last colour |
+| `order` | `0` | Routes with the same number merge where they cross; a higher one is drawn over |
 | `width` | `1.8` | Width of the band, in scene units |
 | `colors` | the theme's `route` | From the lowest point to the highest |
 | `edge` | black pearl | `false`, or `{ color, finish: 'pearl' \| 'matte' }` |
-| `curtain` | `true` | The curtain under the band |
-| `startLine` | `false` | `true`, or 0 to 1 along the route |
 | `closed` | if the ends meet | Whether it is a loop |
 | `onTop` | `true` | Keep the route in front of the hills |
 | `smoothing` | `4` | Points added between each pair |
