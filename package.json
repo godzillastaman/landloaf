@@ -34,6 +34,10 @@
     "./viewer": {
       "types": "./dist/viewer.d.mts",
       "default": "./dist/viewer.mjs"
+    },
+    "./route": {
+      "types": "./dist/route.d.mts",
+      "default": "./dist/route.mjs"
     }
   },
   "peerDependencies": {

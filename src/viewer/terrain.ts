@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { BakedTerrain } from '../types.js';
 import { LINE, MAX_LEVELS, chooseContourStepM } from './contour.js';
 import { SUN, type SunOptions, sideLevel, sunDirection } from './light.js';
-import { FRAGMENT, MAX_STOPS, VERTEX } from './shader.js';
+import { FRAGMENT, MAX_STOPS, VERTEX, WATER_FRAGMENT, WATER_VERTEX } from './shader.js';
 import {
   type GroundPoint,
   type HeightGrid,
@@ -15,6 +15,7 @@ import {
 } from './surface.js';
 import { type ColorValue, type Theme, type ThemeId, type ThemeStop, getTheme, GEOLOGY_COLORS } from './themes.js';
 import { detectWater, lakeMask, seaMask } from './water.js';
+import { waterWalls } from './walls.js';
 
 export interface ContourOptions {
   /** Spacing in metres. Default: the smallest round value that keeps to `maxLevels`. */
@@ -47,6 +48,12 @@ export interface TerrainOptions extends PlacementOptions {
    * is flat), else `'below'`.
    */
   waterExtent?: 'lake' | 'sea' | 'below';
+  /**
+   * `'flat'` (default) draws the water as one clear sheet. `'resin'` also closes its sides down
+   * to the ground, so a sea with a real floor looks like a poured block. Lakes and the flat sea
+   * of GLO-30 have no depth in the data, so they get no sides.
+   */
+  waterStyle?: 'flat' | 'resin';
   /**
    * Height in metres where the sides end, such as 0 for sea level. Never higher than
    * `baseThickness` under the lowest point. Default: the file's `hints.baseM`, if any.
@@ -111,6 +118,10 @@ export interface TerrainHandle {
   sample(x: number, z: number): { heightM: number; y: number };
   /** Scene position on the ground for a place. Baked files only. */
   project(lat: number, lon: number): { x: number; y: number; z: number };
+  /** Scene height of a height in metres. */
+  heightToY(heightM: number): number;
+  /** The theme in use. */
+  readonly theme: Theme;
   /** Change options without making a new object. */
   update(patch: TerrainOptions): void;
   /** 0 hides the terrain, 1 shows it. Lines appear from the lowest first. */
@@ -207,6 +218,23 @@ function isBaked(source: BakedTerrain | HeightGrid): source is BakedTerrain {
   return 'bounds' in source;
 }
 
+/** Blending that lets one see through, while staying in the opaque pass. */
+const glass = () => ({
+  blending: THREE.CustomBlending,
+  blendSrc: THREE.SrcAlphaFactor,
+  blendDst: THREE.OneMinusSrcAlphaFactor,
+  blendSrcAlpha: THREE.OneFactor,
+  blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+  depthWrite: false,
+});
+
+interface Resin {
+  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  rim: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+  /** Depth under each point of the edge, 0 at the water line to 1 at the deepest. */
+  depths: number[];
+}
+
 export function createTerrain(source: BakedTerrain | HeightGrid, options: TerrainOptions = {}): TerrainHandle {
   let opts: TerrainOptions = { ...options };
   const autoWater = isBaked(source) ? detectWater(source) : null;
@@ -270,7 +298,7 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       'uAbove', 'uAboveAt', 'uBelow', 'uBelowAt', 'uGround', 'uLine', 'uLineMode', 'uTint', 'uBase', 'uDomain',
       'uLevel', 'uWaterOn', 'uLake', 'uLines', 'uStep', 'uOffset', 'uFloor', 'uCeil', 'uPixelRatio', 'uLineWidth',
       'uMajorWidth', 'uLineOpacity', 'uMajorOpacity', 'uMajorEvery', 'uShadeMin', 'uShadeMax', 'uShadow', 'uBg',
-      'uAppear', 'uMinM', 'uSpanM',
+      'uAppear', 'uMinM', 'uSpanM', 'uWater',
     ])
       uniforms[name] = { value: 0 };
     const material = track(
@@ -343,17 +371,23 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       const g = track(new THREE.BufferGeometry());
       g.setAttribute('position', new THREE.BufferAttribute(sidePositions.slice(), 3));
       g.setIndex(index);
-      // one colour per panel, so the borders between rocks stay sharp
-      const shape = rocks ? track(g.toNonIndexed()) : g;
-      if (rocks) shape.setAttribute('color', new THREE.BufferAttribute(new Float32Array(index.length * 3), 3));
-      const mesh = new THREE.Mesh(
-        shape,
-        track(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, vertexColors: rocks !== undefined })),
-      );
-      mesh.renderOrder = -10;
+      // top and bottom points take turns, so the paint can fade downwards
+      g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(edge.length * 6), 3));
+      const mesh = new THREE.Mesh(g, track(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+      mesh.renderOrder = -9.9;
       group.add(mesh);
       return mesh;
     });
+    // the bright edges of a glass block: along the bottom, and down the four corners
+    const rimPoints: number[] = [];
+    const point = (j: number, end: 0 | 1): number[] => Array.from(sidePositions.subarray(j * 6 + end * 3, j * 6 + end * 3 + 3));
+    for (let j = 0; j + 1 < edge.length; j++) rimPoints.push(...point(j, 1), ...point(j + 1, 1));
+    for (const j of corners.slice(0, 4)) rimPoints.push(...point(j, 0), ...point(j, 1));
+    const sideRimShape = track(new THREE.BufferGeometry());
+    sideRimShape.setAttribute('position', new THREE.Float32BufferAttribute(rimPoints, 3));
+    const sideRim = new THREE.LineSegments(sideRimShape, track(new THREE.LineBasicMaterial({ ...glass() })));
+    sideRim.renderOrder = -9.85;
+    group.add(sideRim);
 
     const width = box.maxX - box.minX;
     const depth = box.maxZ - box.minZ;
@@ -379,35 +413,23 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       group.add(floor);
     }
 
-    // a lake is drawn over its own cells only; otherwise the surface covers the whole area
-    let waterShape: THREE.BufferGeometry;
-    if (lake) {
-      const flat = positions.slice();
-      for (let i = 1; i < flat.length; i += 3) flat[i] = 0;
-      const index: number[] = [];
-      for (let i = 0; i < surface.indices.length; i += 3) {
-        const corners3 = surface.indices.subarray(i, i + 3);
-        if (corners3.every((v) => surface.wet[v] === 1)) index.push(...corners3);
-      }
-      waterShape = new THREE.BufferGeometry();
-      waterShape.setAttribute('position', new THREE.BufferAttribute(flat, 3));
-      waterShape.setIndex(index);
-    } else {
-      waterShape = new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2).translate(centerX, 0, centerZ);
-    }
+    // a sheet over the whole area, for water with ground under it; flat water is painted on the surface
+    const waterShape = new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2).translate(centerX, 0, centerZ);
     const water = new THREE.Mesh(
       track(waterShape),
       track(
-        new THREE.MeshBasicMaterial({
+        new THREE.ShaderMaterial({
           // blended by hand so it stays in the opaque pass: with `overlayOnTop` the depth buffer
           // is cleared before transparent things are drawn, and water would cover the hills
-          blending: THREE.CustomBlending,
-          blendSrc: THREE.SrcAlphaFactor,
-          blendDst: THREE.OneMinusSrcAlphaFactor,
-          blendSrcAlpha: THREE.OneFactor,
-          blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
-          opacity: 0.4,
-          depthWrite: false,
+          ...glass(),
+          vertexShader: WATER_VERTEX,
+          fragmentShader: WATER_FRAGMENT,
+          fog: true,
+          uniforms: {
+            ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+            uColor: { value: new THREE.Color() },
+            uLightDir: { value: new THREE.Vector3() },
+          },
           polygonOffset: true,
           polygonOffsetFactor: -2,
           polygonOffsetUnits: -2,
@@ -416,6 +438,28 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
     );
     water.renderOrder = -9.5;
     group.add(water);
+
+    // the sides of the water, for `waterStyle: 'resin'`
+    let resin: Resin | null = null;
+    const resinLevelM = lake ? null : levelM;
+    if (resinLevelM !== null) {
+      const y = (resinLevelM - zeroM) * grid.yPerM + WATER_LIFT;
+      const walls = waterWalls(positions, edge, y);
+      if (walls.indices.length > 0) {
+        const g = track(new THREE.BufferGeometry());
+        g.setAttribute('position', new THREE.BufferAttribute(walls.positions, 3));
+        g.setAttribute('color', new THREE.BufferAttribute(new Float32Array((walls.positions.length / 3) * 4), 4));
+        g.setIndex(walls.indices);
+        const mesh = new THREE.Mesh(g, track(new THREE.MeshBasicMaterial({ ...glass(), vertexColors: true, side: THREE.DoubleSide })));
+        mesh.renderOrder = -9.4;
+        const rimShape = track(new THREE.BufferGeometry());
+        rimShape.setAttribute('position', new THREE.BufferAttribute(walls.rim, 3));
+        const rim = new THREE.LineSegments(rimShape, track(new THREE.LineBasicMaterial({ ...glass() })));
+        rim.renderOrder = -9.3;
+        group.add(mesh, rim);
+        resin = { mesh, rim, depths: walls.depths };
+      }
+    }
 
     if (opts.overlayOnTop) {
       const clear = new THREE.Mesh(
@@ -436,9 +480,12 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       baseY,
       material,
       sides,
+      sideRim,
+      columns: corners,
       floor,
       cast,
       water,
+      resin,
       levelM,
       group,
       lake: lake !== undefined,
@@ -454,7 +501,7 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
 
   /** Push colours and ranges into the materials. Cheap: no geometry is made. */
   function paint(): void {
-    const { surface, zeroM, material, sides, floor, cast, water, grid } = built;
+    const { surface, zeroM, material, sides, floor, cast, water, resin, grid } = built;
     const theme = getTheme(opts.theme ?? 'frost');
     const contour = contourOptions(opts);
     const floorM = contour.floorM ?? surface.minM + zeroM;
@@ -502,6 +549,7 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       uShadeMax: opts.shade?.max ?? SHADE.max,
       uShadow: material.uniforms.uShadowMap.value ? theme.lineShadow : 0,
       uBg: background,
+      uWater: toColor(theme.water),
       uAppear: appear,
       uMinM: surface.minM,
       uSpanM: Math.max(surface.maxM - surface.minM, 0.1),
@@ -513,24 +561,41 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
     const hidden = 1 - solid * (1 - fade);
     const shaded = (value: ColorValue, level: number): THREE.Color =>
       toColor(value).multiplyScalar(level).lerp(background, hidden);
+    const white = new THREE.Color(1, 1, 1);
+    const { rocks, columns } = built;
     sides.forEach((mesh, s) => {
-      const { rocks } = built;
       const brightness = sideLevel(s, opts.sun?.azimuth ?? SUN.azimuth);
-      if (!rocks) mesh.material.color.copy(shaded(theme.side, brightness));
-      else {
-        const colors = mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
-        const panels = colors.count / 6;
-        const perSide = rocks.length / 4;
-        for (let panel = 0; panel < panels; panel++) {
-          const rock = rocks[s * perSide + Math.floor(((panel + 0.5) / panels) * perSide)];
-          const c = shaded(rock === 'unknown' ? theme.side : GEOLOGY_COLORS[rock], brightness);
-          for (let v = 0; v < 6; v++) colors.setXYZ(panel * 6 + v, c.r, c.g, c.b);
+      const colors = mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
+      const count = colors.count / 2;
+      const first = columns[s];
+      const perSide = rocks ? rocks.length / 4 : 0;
+      const rockAt = (t: number): THREE.Color => {
+        const rock = rocks![s * perSide + Math.min(perSide - 1, Math.max(0, Math.floor(t * perSide)))];
+        return toColor(rock === 'unknown' ? theme.side : GEOLOGY_COLORS[rock]);
+      };
+      for (let v = 0; v < count; v++) {
+        let base = toColor(theme.side);
+        // neighbouring rocks run into each other over a short stretch
+        if (rocks && v >= first && v <= columns[s + 1]) {
+          const t = (v - first) / (columns[s + 1] - first);
+          base = rockAt(t - 0.012).add(rockAt(t)).add(rockAt(t + 0.012)).multiplyScalar(1 / 3);
         }
-        colors.needsUpdate = true;
+        const top = base.clone().lerp(white, rocks ? 0.22 : 0.12).multiplyScalar(brightness);
+        const bottom = base.clone().multiplyScalar(brightness * 0.55);
+        // a glassy fade towards the page, mixed here so the block itself stays solid
+        const see = solid * (1 - fade);
+        const a = background.clone().lerp(top, (rocks ? 0.82 : 0.9) * see);
+        const b = background.clone().lerp(bottom, (rocks ? 0.5 : 0.6) * see);
+        colors.setXYZ(v * 2, a.r, a.g, a.b);
+        colors.setXYZ(v * 2 + 1, b.r, b.g, b.b);
       }
+      colors.needsUpdate = true;
       // a camera outside the block must not have a side in front of the ground
       mesh.visible = fade < 1;
     });
+    built.sideRim.material.color.copy(background).lerp(white, background.getHSL({ h: 0, s: 0, l: 0 }).l > 0.5 ? 0 : 0.55);
+    built.sideRim.material.opacity = 0.35 * solid * (1 - fade);
+    built.sideRim.visible = fade < 1;
     if (cast) cast.material.opacity = CAST_SHADOW * solid;
     if (floor) {
       floor.material.color.set(0x000000);
@@ -538,11 +603,31 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       floor.visible = fade < 1;
     }
 
-    water.visible = waterM !== null;
+    water.visible = waterM !== null && !built.lake;
     if (waterM !== null) {
-      water.material.color.copy(toColor(theme.water));
+      (water.material.uniforms.uColor.value as THREE.Color).copy(toColor(theme.water));
+      (water.material.uniforms.uLightDir.value as THREE.Vector3).set(...sunDirection(opts.sun));
       // lift a hair so a flat lake at exactly this height does not flicker against it
       water.position.y = level * grid.yPerM + WATER_LIFT;
+    }
+    if (resin) {
+      const on = water.visible && opts.waterStyle === 'resin' && solid > 0 && fade < 1;
+      resin.mesh.visible = on;
+      resin.rim.visible = on;
+      if (on) {
+        const top = toColor(theme.water);
+        const deep = top.clone().multiplyScalar(0.12);
+        const colors = resin.mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
+        const strength = solid * (1 - fade);
+        resin.depths.forEach((depth, i) => {
+          const low = top.clone().lerp(deep, Math.sqrt(depth));
+          colors.setXYZW(i * 2, low.r, low.g, low.b, 0.75 * strength);
+          colors.setXYZW(i * 2 + 1, top.r, top.g, top.b, 0.38 * strength);
+        });
+        colors.needsUpdate = true;
+        resin.rim.material.color.copy(top).lerp(new THREE.Color(1, 1, 1), 0.75);
+        resin.rim.material.opacity = 0.8 * strength;
+      }
     }
     // the inner group, so that `object.visible` stays yours
     built.group.visible = appear > 0;
@@ -582,6 +667,10 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       return opts.exaggeration ?? (isBaked(source) ? source.hints.exaggeration : 1);
     },
     sample,
+    heightToY: (heightM) => (heightM - built.zeroM) * built.grid.yPerM,
+    get theme() {
+      return getTheme(opts.theme ?? 'frost');
+    },
     project(lat, lon) {
       if (!isBaked(source)) throw new Error('project() needs a baked file. With your own grid, use sample().');
       const { x, z } = sceneProjection(source, opts)(lat, lon);

@@ -32,6 +32,8 @@ export interface Theme {
   };
   /** The sides of the block. */
   side: ColorValue;
+  /** Colours of a route from its lowest point (0) to its highest (1). Default: blue, amber, red. */
+  route?: readonly ThemeStop[];
   /** Darkness of the soft shadow under a line, 0 to 1. */
   lineShadow: number;
   /** Darkness of the shadow under the block, 0 to 1. */
@@ -98,7 +100,7 @@ export function surfaceTheme(colors: SurfaceColors, mode: SurfaceMode = 'mono'):
 const DARK_PAGE: SurfaceColors = { background: '#0b0d0f', foreground: '#e8edf0', low: '#3b9cff', mid: '#ffb400', high: '#ff4d3d' };
 const LIGHT_PAGE: SurfaceColors = { ...DARK_PAGE, background: '#f4f6f7', foreground: '#12171a' };
 
-export type ThemeId = 'frost' | 'paper' | 'signal' | 'shore' | 'canyon' | 'sunset';
+export type ThemeId = 'frost' | 'paper' | 'signal' | 'shore' | 'canyon' | 'sunset' | 'elevation' | 'rcc';
 
 const stops = (list: readonly (readonly [number, string])[]): ThemeStop[] => list.map(([at, c]) => ({ at, color: c }));
 
@@ -120,7 +122,17 @@ function ramp(id: ThemeId, label: string, above: ThemeStop[], below: ThemeStop[]
   };
 }
 
-/** Ramp colours are Tailwind CSS palette values. */
+/** Blue, amber and red, each held over a wide band so the three stay distinct. */
+export const ROUTE_STOPS: readonly ThemeStop[] = stops([
+  [0, '#3b9cff'],
+  [0.24, '#3b9cff'],
+  [0.46, '#ffb400'],
+  [0.58, '#ffb400'],
+  [0.84, '#ff4d3d'],
+  [1, '#ff4d3d'],
+]);
+
+/** Ramp colours are Tailwind CSS palette values, except `rcc` and the routes. */
 export const THEMES: Record<ThemeId, Theme> = {
   frost: { ...surfaceTheme(DARK_PAGE), id: 'frost', label: 'Frost' },
   paper: { ...surfaceTheme(LIGHT_PAGE), id: 'paper', label: 'Paper' },
@@ -146,6 +158,19 @@ export const THEMES: Record<ThemeId, Theme> = {
     stops([[0, '#1e1b4b'], [1, '#7c3aed']]),
     '#4338ca',
   ),
+  // low is blue, the middle green, high red
+  elevation: {
+    ...ramp(
+      'elevation',
+      'Elevation',
+      stops([[0, '#2563eb'], [0.5, '#22c55e'], [1, '#ef4444']]),
+      stops([[0, '#172554'], [1, '#2563eb']]),
+      '#3b9cff',
+    ),
+    route: stops([[0, '#2563eb'], [0.5, '#22c55e'], [1, '#ef4444']]),
+  },
+  // grey ground, so the colours belong to the route: blue, amber, red
+  rcc: { ...surfaceTheme(DARK_PAGE), id: 'rcc', label: 'RCC', route: ROUTE_STOPS },
 };
 
 export function getTheme(theme: ThemeId | Theme): Theme {

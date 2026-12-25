@@ -94,7 +94,7 @@ Already have a scene? Use `createTerrain(terrain, options)` and add `handle.obje
 
 ### Themes
 
-`frost` (the default, dark), `paper` (light) and `signal` take their colours from a page: `surfaceTheme({ background, foreground, low, mid, high })` makes the same look from yours. `shore`, `canyon` and `sunset` colour the ground by height.
+`frost` (the default, dark), `paper` (light), `signal` and `rcc` take their colours from a page: `surfaceTheme({ background, foreground, low, mid, high })` makes the same look from yours. `shore`, `canyon`, `sunset` and `elevation` (low blue, middle green, high red) colour the ground by height. `rcc` keeps the ground grey and colours a route blue, amber, red.
 
 ### Options
 
@@ -106,6 +106,7 @@ All optional. They work with `mountTerrain` and `createTerrain`, and `handle.upd
 | `color` | `true` | Colour the ground by height |
 | `contours` | `true` | `false`, or `{ stepM, maxLevels, baseM, floorM, ceilM }` |
 | `water` | from the file, else none (`mountTerrain`: `'auto'`) | `'auto'`, a level in metres, or `false` |
+| `waterStyle` | `'flat'` | `'resin'` closes the sides of the water down to a real sea floor |
 | `waterExtent` | chosen for you | `'lake'`, `'sea'` or `'below'` |
 | `exaggeration` | from the file | Vertical exaggeration |
 | `sun` | `{ azimuth: 315, altitude: 45 }` | Where the light comes from, in degrees. Azimuth is clockwise from north, as in GDAL's hillshade |
@@ -153,8 +154,6 @@ sunLight.castShadow = true; // size sunLight.shadow.camera to cover the terrain
 - `line` draws a soft shadow on the ground under your route. `overlayOnTop` keeps what you draw next in front of the hills.
 - Already have a height grid in scene units? Pass it instead of a file (`HeightGrid`).
 
-Drawing the route itself is not part of landloaf yet.
-
 ### Notes
 
 - `three` is a peer dependency (optional). Developed and tested against 0.186.
@@ -163,6 +162,31 @@ Drawing the route itself is not part of landloaf yet.
 - Needs WebGL 2. The GLSL material does not run on the WebGPU renderer yet.
 
 To try it: `npm run demo` writes `demo/dist/index.html`, one file with six baked places inside. Open it by double-click.
+
+## Route
+
+`landloaf/route` draws a line on the terrain: a band coloured by height, a dark pearl edge and a see-through curtain.
+
+```ts
+import { addRoute } from 'landloaf/route';
+
+const route = addRoute(viewer.terrain, geojson, { startLine: true });
+```
+
+`geojson` is a LineString. A third value in a coordinate is used as its height in metres; without it the line lies on the ground. With your own grid, pass `{ x, z, heightM }` points instead.
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `width` | `1.8` | Width of the band, in scene units |
+| `colors` | the theme's `route` | From the lowest point to the highest |
+| `edge` | black pearl | `false`, or `{ color, finish: 'pearl' \| 'matte' }` |
+| `curtain` | `true` | The curtain under the band |
+| `startLine` | `false` | `true`, or 0 to 1 along the route |
+| `closed` | if the ends meet | Whether it is a loop |
+| `onTop` | `true` | Keep the route in front of the hills |
+| `smoothing` | `4` | Points added between each pair |
+
+`route.setDraw(0…1)` draws it from the start, `route.setLight(0…1)` puts a light at a height, `route.recolor()` follows a new theme.
 
 ## Where it does not work
 

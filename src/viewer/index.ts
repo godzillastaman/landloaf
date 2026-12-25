@@ -4,6 +4,7 @@ export { mountTerrain, type MountOptions, type Viewer } from './mount.js';
 export {
   THEMES,
   GEOLOGY_COLORS,
+  ROUTE_STOPS,
   getTheme,
   surfaceTheme,
   type ColorValue,

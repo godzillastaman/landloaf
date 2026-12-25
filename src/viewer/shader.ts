@@ -13,8 +13,10 @@ attribute vec3 slope;
 varying float vHeight;
 varying vec3 vSlope;
 varying vec2 vUv;
+varying vec3 vWorld;
 #include <fog_pars_vertex>
 void main() {
+  vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
   vHeight = heightM;
   vWet = wet;
   vSlope = slope;
@@ -58,6 +60,8 @@ uniform float uShadow;
 uniform vec3 uLightDir;
 uniform sampler2D uShadowMap;
 uniform vec3 uBg;
+uniform vec3 uWater;
+varying vec3 vWorld;
 uniform float uAppear;
 uniform float uMinM;
 uniform float uSpanM;
@@ -76,7 +80,10 @@ vec3 ramp(vec3 colors[MAX_STOPS], float at[MAX_STOPS], float t) {
 }
 
 void main() {
-  bool under = uWaterOn > 0.5 && (uLake > 0.5 ? vWet > 0.5 : vHeight <= uLevel);
+  // flat water is painted on the surface itself, so land and water meet at exactly one height
+  float shoreWidth = max(fwidth(vWet), 1e-4);
+  float water = uWaterOn * uLake * smoothstep(0.5 - shoreWidth, 0.5 + shoreWidth, vWet);
+  bool under = uWaterOn > 0.5 && (uLake > 0.5 ? vWet >= 0.5 : vHeight <= uLevel);
   float t = clamp((vHeight - uBase) / uDomain, 0.0, 1.0);
   vec3 tone = under
     ? ramp(uBelow, uBelowAt, clamp((vHeight - uMinM + 1e-3) / (max(uLevel - uMinM, 0.0) + 1e-3), 0.0, 1.0))
@@ -108,8 +115,49 @@ void main() {
   line *= clamp((uAppear * 1.15 - level) * 8.0, 0.0, 1.0);
   color = mix(uBg, color, clamp(uAppear * 1.6, 0.0, 1.0));
   vec3 lineColor = uLineMode == 0 ? uLine : uLineMode == 1 ? tone : color * 0.07;
-  color = mix(color, lineColor, line * mix(uLineOpacity, uMajorOpacity, major) * (under ? 0.5 : 1.0));
+  color = mix(color, lineColor, line * mix(uLineOpacity, uMajorOpacity, major) * (under ? 0.5 : 1.0) * (1.0 - water));
+  if (water > 0.0) {
+    vec3 V = normalize(cameraPosition - vWorld);
+    float edge = pow(1.0 - clamp(V.y, 0.0, 1.0), 3.0);
+    float glint = pow(max(dot(reflect(-V, vec3(0.0, 1.0, 0.0)), normalize(uLightDir)), 0.0), 24.0);
+    vec3 sheet = mix(uWater, vec3(1.0), 0.45 * edge) + vec3(0.35 * glint);
+    vec3 wet = mix(color, sheet, 0.42 + 0.3 * edge + 0.2 * glint);
+    // a fine bright line along the shore
+    float shore = 1.0 - smoothstep(0.5, 1.8, abs(vWet - 0.5) / shoreWidth);
+    wet = mix(wet, vec3(1.0), 0.28 * shore);
+    color = mix(color, wet, max(water, 0.28 * shore) * clamp(uAppear * 1.6, 0.0, 1.0));
+  }
   gl_FragColor = vec4(color, 1.0);
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}
+`;
+
+export const WATER_VERTEX = /* glsl */ `
+varying vec3 vWorld;
+#include <fog_pars_vertex>
+void main() {
+  vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
+  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}
+`;
+
+/** Clear when seen from above, brighter and denser at a low angle, with a soft glint. */
+export const WATER_FRAGMENT = /* glsl */ `
+uniform vec3 uColor;
+uniform vec3 uLightDir;
+varying vec3 vWorld;
+#include <fog_pars_fragment>
+void main() {
+  vec3 V = normalize(cameraPosition - vWorld);
+  float facing = clamp(V.y, 0.0, 1.0);
+  float edge = pow(1.0 - facing, 3.0);
+  vec3 R = reflect(-V, vec3(0.0, 1.0, 0.0));
+  float glint = pow(max(dot(R, normalize(uLightDir)), 0.0), 24.0);
+  vec3 color = mix(uColor, vec3(1.0), 0.45 * edge) + vec3(0.35 * glint);
+  gl_FragColor = vec4(color, 0.24 + 0.4 * edge + 0.2 * glint);
   #include <colorspace_fragment>
   #include <fog_fragment>
 }
