@@ -32,6 +32,8 @@ export interface Theme {
   };
   /** The sides of the block. */
   side: ColorValue;
+  /** Colours of a route from its lowest point (0) to its highest (1). Default: blue, amber, red. */
+  route?: readonly ThemeStop[];
   /** Darkness of the soft shadow under a line, 0 to 1. */
   lineShadow: number;
   /** Darkness of the shadow under the block, 0 to 1. */
@@ -50,7 +52,7 @@ export interface SurfaceColors {
 /** `mono` = grey with pale lines, `two` = cool to warm, `three` = cool, middle, warm. */
 export type SurfaceMode = 'mono' | 'two' | 'three';
 
-// Mixing ratios for dark and light pages. These are the values RaceCircuitCodex ships.
+// Mixing ratios for dark and light pages.
 const DARK = { ground: 0.08, tint: 0.2, lineOpacity: 0.5, majorOpacity: 0.85, side: 0.1, monoLine: 0.3, shadow: 0.55, floor: 0.5 };
 const LIGHT = { ground: 0.05, tint: 0.28, lineOpacity: 0.65, majorOpacity: 0.95, side: 0.16, monoLine: 0.4, shadow: 0.25, floor: 0.16 };
 
@@ -98,7 +100,7 @@ export function surfaceTheme(colors: SurfaceColors, mode: SurfaceMode = 'mono'):
 const DARK_PAGE: SurfaceColors = { background: '#0b0d0f', foreground: '#e8edf0', low: '#3b9cff', mid: '#ffb400', high: '#ff4d3d' };
 const LIGHT_PAGE: SurfaceColors = { ...DARK_PAGE, background: '#f4f6f7', foreground: '#12171a' };
 
-export type ThemeId = 'frost' | 'paper' | 'signal' | 'shore' | 'canyon' | 'sunset';
+export type ThemeId = 'frost' | 'paper' | 'signal' | 'shore' | 'canyon' | 'sunset' | 'elevation' | 'rcc' | 'hujiyama' | 'himalaya';
 
 const stops = (list: readonly (readonly [number, string])[]): ThemeStop[] => list.map(([at, c]) => ({ at, color: c }));
 
@@ -120,7 +122,17 @@ function ramp(id: ThemeId, label: string, above: ThemeStop[], below: ThemeStop[]
   };
 }
 
-/** Ramp colours are Tailwind CSS palette values. */
+/** Blue, amber and red, each held over a wide band so the three stay distinct. */
+export const ROUTE_STOPS: readonly ThemeStop[] = stops([
+  [0, '#3b9cff'],
+  [0.24, '#3b9cff'],
+  [0.46, '#ffb400'],
+  [0.58, '#ffb400'],
+  [0.84, '#ff4d3d'],
+  [1, '#ff4d3d'],
+]);
+
+/** Ramp colours are Tailwind CSS palette values, except `rcc` and the routes. */
 export const THEMES: Record<ThemeId, Theme> = {
   frost: { ...surfaceTheme(DARK_PAGE), id: 'frost', label: 'Frost' },
   paper: { ...surfaceTheme(LIGHT_PAGE), id: 'paper', label: 'Paper' },
@@ -146,6 +158,35 @@ export const THEMES: Record<ThemeId, Theme> = {
     stops([[0, '#1e1b4b'], [1, '#7c3aed']]),
     '#4338ca',
   ),
+  // low is blue, the middle green, high red
+  elevation: {
+    ...ramp(
+      'elevation',
+      'Elevation',
+      stops([[0, '#2563eb'], [0.5, '#22c55e'], [1, '#ef4444']]),
+      stops([[0, '#172554'], [1, '#2563eb']]),
+      '#3b9cff',
+    ),
+    route: stops([[0, '#2563eb'], [0.5, '#22c55e'], [1, '#ef4444']]),
+  },
+  // green foot, blue mountain and white cap, as Mount Fuji is usually painted
+  hujiyama: ramp(
+    'hujiyama',
+    'Hujiyama',
+    stops([[0, '#3f7d3a'], [0.1, '#6aa84f'], [0.2, '#4f9a86'], [0.3, '#3b7fbf'], [0.42, '#2f5cb3'], [0.55, '#5f8ad8'], [0.68, '#b3cbf0'], [0.8, '#ffffff']]),
+    stops([[0, '#0b1026'], [1, '#172554']]),
+    '#1d4ed8',
+  ),
+  // snow mountains: dark rock in the valleys, blue ice, then snow
+  himalaya: ramp(
+    'himalaya',
+    'Himalaya',
+    stops([[0, '#4a4038'], [0.2, '#6d6a6c'], [0.36, '#7f93ac'], [0.5, '#b4cbe2'], [0.66, '#e6f0fa'], [1, '#ffffff']]),
+    stops([[0, '#0c1a2e'], [1, '#33506e']]),
+    '#2f6f9f',
+  ),
+  // grey ground, so the colours belong to the route: blue, amber, red
+  rcc: { ...surfaceTheme(DARK_PAGE), id: 'rcc', label: 'RCC', route: ROUTE_STOPS },
 };
 
 export function getTheme(theme: ThemeId | Theme): Theme {

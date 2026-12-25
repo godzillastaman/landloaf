@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `landloaf/route`: draw roads and paths on the terrain, coloured by height, in six styles. Each route can glow on its own, and routes that cross merge.
+- `waterStyle: 'resin'`, and themes that colour the ground by height, including `hujiyama` and `himalaya`.
+- `lines` for the shadows of open lines, and `heights` and `heightToY()` on the terrain.
+
+### Changed
+
+- The sides of the block are tinted glass that shows the far wall, and flat water is painted on the ground, so land and sea no longer flicker.
+
+### Fixed
+
+- `setAppear`, `setFrameFade` and `update` no longer overwrite `object.visible`.
+
 ## 0.0.2
 
 The default picture is the same as in 0.0.1.

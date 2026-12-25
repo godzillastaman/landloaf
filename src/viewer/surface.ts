@@ -116,7 +116,7 @@ export interface SurfaceArrays {
   indices: Uint32Array;
   minM: number;
   maxM: number;
-  /** 1 where the vertex is part of a lake. All 0 without one. */
+  /** How much of the vertex is flat water, 0 to 1; 0.5 is the shore. All 0 without a lake. */
   wet: Float32Array;
 }
 
@@ -142,9 +142,9 @@ export function buildSurface(
   const uvs = new Float32Array(cols * rows * 2);
   const wet = new Float32Array(cols * rows);
   const { lake } = options;
-  /** Wet when the mask, blended between the grid points around the vertex, is at least half. */
-  const isWet = (c: number, r: number): boolean => {
-    if (!lake) return false;
+  /** The mask, blended between the grid points around the vertex. Half and more is water. */
+  const wetness = (c: number, r: number): number => {
+    if (!lake) return 0;
     const x = c / factor;
     const y = r / factor;
     const x0 = Math.floor(x);
@@ -154,15 +154,18 @@ export function buildSurface(
     const at = (i: number, j: number): number => lake.mask[j * grid.cols + i];
     const top = at(x0, y0) * (1 - (x - x0)) + at(x1, y0) * (x - x0);
     const bottom = at(x0, y1) * (1 - (x - x0)) + at(x1, y1) * (x - x0);
-    return top * (1 - (y - y0)) + bottom * (y - y0) >= 0.5;
+    return top * (1 - (y - y0)) + bottom * (y - y0);
   };
   let minM = Infinity;
   let maxM = -Infinity;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const i = r * cols + c;
-      wet[i] = isWet(c, r) ? 1 : 0;
-      const m = (wet[i] ? lake!.levelM : sampleHeightM(grid, c / factor, r / factor)) - options.zeroM;
+      wet[i] = wetness(c, r);
+      let height = wet[i] >= 0.5 ? lake!.levelM : sampleHeightM(grid, c / factor, r / factor);
+      // the smoothing dips under the water beside a shore; ground there stays at the surface
+      if (wet[i] > 0 && wet[i] < 0.5) height = Math.max(height, lake!.levelM);
+      const m = height - options.zeroM;
       heights[i] = m;
       minM = Math.min(minM, heights[i]);
       maxM = Math.max(maxM, heights[i]);

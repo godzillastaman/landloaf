@@ -106,7 +106,11 @@ describe('lake area', () => {
   it('flattens the lake to one level', () => {
     const grid = { cols: 7, rows: 5, heightsM: heights, x0: 0, z0: 0, cellX: 1, cellZ: 1, yPerM: 1 };
     const a = buildSurface(grid, { zeroM: 4, upsample: 3, slopeExaggeration: 1, lake: { mask: lakeMask(7, heights, 6), levelM: 6 } });
-    for (let i = 0; i < a.wet.length; i++) if (a.wet[i]) expect(a.heights[i]).toBe(2);
+    for (let i = 0; i < a.wet.length; i++) {
+      if (a.wet[i]! >= 0.5) expect(a.heights[i]).toBe(2);
+      // the shore never dips under the water
+      else if (a.wet[i]! > 0) expect(a.heights[i]).toBeGreaterThanOrEqual(2);
+    }
     expect(a.wet.some((w) => w === 1)).toBe(true);
   });
 });
