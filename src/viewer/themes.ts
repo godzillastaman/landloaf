@@ -100,7 +100,7 @@ export function surfaceTheme(colors: SurfaceColors, mode: SurfaceMode = 'mono'):
 const DARK_PAGE: SurfaceColors = { background: '#0b0d0f', foreground: '#e8edf0', low: '#3b9cff', mid: '#ffb400', high: '#ff4d3d' };
 const LIGHT_PAGE: SurfaceColors = { ...DARK_PAGE, background: '#f4f6f7', foreground: '#12171a' };
 
-export type ThemeId = 'frost' | 'paper' | 'signal' | 'shore' | 'canyon' | 'sunset' | 'elevation' | 'rcc';
+export type ThemeId = 'frost' | 'paper' | 'signal' | 'shore' | 'canyon' | 'sunset' | 'elevation' | 'rcc' | 'hujiyama' | 'himalaya';
 
 const stops = (list: readonly (readonly [number, string])[]): ThemeStop[] => list.map(([at, c]) => ({ at, color: c }));
 
@@ -169,6 +169,22 @@ export const THEMES: Record<ThemeId, Theme> = {
     ),
     route: stops([[0, '#2563eb'], [0.5, '#22c55e'], [1, '#ef4444']]),
   },
+  // green foot, blue mountain and white cap, as Mount Fuji is usually painted
+  hujiyama: ramp(
+    'hujiyama',
+    'Hujiyama',
+    stops([[0, '#3f7d3a'], [0.1, '#6aa84f'], [0.2, '#4f9a86'], [0.3, '#3b7fbf'], [0.42, '#2f5cb3'], [0.55, '#5f8ad8'], [0.68, '#b3cbf0'], [0.8, '#ffffff']]),
+    stops([[0, '#0b1026'], [1, '#172554']]),
+    '#1d4ed8',
+  ),
+  // snow mountains: dark rock in the valleys, blue ice, then snow
+  himalaya: ramp(
+    'himalaya',
+    'Himalaya',
+    stops([[0, '#4a4038'], [0.2, '#6d6a6c'], [0.36, '#7f93ac'], [0.5, '#b4cbe2'], [0.66, '#e6f0fa'], [1, '#ffffff']]),
+    stops([[0, '#0c1a2e'], [1, '#33506e']]),
+    '#2f6f9f',
+  ),
   // grey ground, so the colours belong to the route: blue, amber, red
   rcc: { ...surfaceTheme(DARK_PAGE), id: 'rcc', label: 'RCC', route: ROUTE_STOPS },
 };

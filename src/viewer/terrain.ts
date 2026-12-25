@@ -383,9 +383,15 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       g.setAttribute('position', new THREE.BufferAttribute(sidePositions.slice(), 3));
       g.setIndex(index);
       // top and bottom points take turns, so the paint can fade downwards
-      g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(edge.length * 6), 3));
-      const mesh = new THREE.Mesh(g, track(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
-      mesh.renderOrder = -9.9;
+      g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(edge.length * 8), 4));
+      // tinted glass: the faces wind inwards, so BackSide is the near wall and FrontSide the far one, seen through it
+      const wall = (face: THREE.Side, opacity: number): THREE.MeshBasicMaterial =>
+        track(new THREE.MeshBasicMaterial({ ...glass(), vertexColors: true, side: face, opacity }));
+      const mesh = new THREE.Mesh(g, wall(THREE.BackSide, 1));
+      mesh.renderOrder = -9.8;
+      const far = new THREE.Mesh(g, wall(THREE.FrontSide, 0.55));
+      far.renderOrder = -9.9;
+      mesh.add(far);
       group.add(mesh);
       return mesh;
     });
@@ -599,12 +605,10 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
         }
         const top = base.clone().lerp(white, rocks ? 0.22 : 0.12).multiplyScalar(brightness);
         const bottom = base.clone().multiplyScalar(brightness * 0.55);
-        // a glassy fade towards the page, mixed here so the block itself stays solid
+        // clearer towards the bottom
         const see = solid * (1 - fade);
-        const a = background.clone().lerp(top, (rocks ? 0.82 : 0.9) * see);
-        const b = background.clone().lerp(bottom, (rocks ? 0.5 : 0.6) * see);
-        colors.setXYZ(v * 2, a.r, a.g, a.b);
-        colors.setXYZ(v * 2 + 1, b.r, b.g, b.b);
+        colors.setXYZW(v * 2, top.r, top.g, top.b, 0.76 * see);
+        colors.setXYZW(v * 2 + 1, bottom.r, bottom.g, bottom.b, 0.42 * see);
       }
       colors.needsUpdate = true;
       // a camera outside the block must not have a side in front of the ground

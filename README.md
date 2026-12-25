@@ -94,7 +94,7 @@ Already have a scene? Use `createTerrain(terrain, options)` and add `handle.obje
 
 ### Themes
 
-`frost` (the default, dark), `paper` (light), `signal` and `rcc` take their colours from a page: `surfaceTheme({ background, foreground, low, mid, high })` makes the same look from yours. `shore`, `canyon`, `sunset` and `elevation` (low blue, middle green, high red) colour the ground by height. `rcc` keeps the ground grey and colours a route blue, amber, red.
+`frost` (the default, dark), `paper` (light), `signal` and `rcc` take their colours from a page: `surfaceTheme({ background, foreground, low, mid, high })` makes the same look from yours. `shore`, `canyon`, `sunset`, `elevation` (low blue, middle green, high red) and `hujiyama` (green foot, blue, white top) and `himalaya` (rock, ice, snow) colour the ground by height. `rcc` keeps the ground grey and colours a route blue, amber, red.
 
 ### Options
 
