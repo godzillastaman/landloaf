@@ -301,4 +301,4 @@ npm run build
 
 ## Status
 
-Early. The format (`version: 1`) may change before 0.1.
+Early. The options and the file format (`version: 1`) may still change before 1.0; the changelog says when they do.

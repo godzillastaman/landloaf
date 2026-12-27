@@ -1,6 +1,6 @@
 {
   "name": "landloaf",
-  "version": "0.0.3",
+  "version": "0.3.0",
   "description": "Bake a real place into a small 3D terrain file. No API key, no terrain requests at view time.",
   "keywords": [
     "terrain",

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.0.3
+## 0.3.0
 
 The default picture changes: the sides of the block, and the colour of flat water and its shore. Away from the water, the ground, its shading and its contour lines are drawn as before.
 
