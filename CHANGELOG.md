@@ -7,6 +7,12 @@ The default picture changes: the sides of the block, and the colour of flat wate
 ### Added
 
 - `landloaf/route`: draw roads and paths on the terrain, coloured by height, in six styles. Each route can glow on its own, and routes that cross merge.
+- `addRoutes`: draw a whole GeoJSON file in one call, with rules that pick roads by name or any property.
+- `effect` on a route: `flow`, `comet`, `pulse`, `climb`, `draw` and `dot`. They stop for people who ask for less motion.
+- `ends`, `widthPx`, and `ribbon()`, `points`, `pointAt()`, `highest` and `lowest` on a route.
+- `landloaf/marks`: dots, numbers and bubbles on the terrain or on a route.
+- `landloaf route --way`: write a road or a circuit from OpenStreetMap as one GeoJSON line.
+- `scene` on what `mountTerrain()` returns.
 - `waterStyle`: `'flat'` (the default) is glossy, `'plain'` is the even tint of 0.0.2, and `'resin'` closes the sides of the sea. Also themes that colour the ground by height, including `hujiyama` and `himalaya`.
 - `lines` for the shadows of open lines, and `heights` and `heightToY()` on the terrain.
 
@@ -18,6 +24,7 @@ The default picture changes: the sides of the block, and the colour of flat wate
 ### Fixed
 
 - `setAppear`, `setFrameFade` and `update` no longer overwrite `object.visible`.
+- The notice for Terrain Tiles names Geoscience Australia, as its publisher asks. Bake Australian areas again, or add it by hand.
 
 ## 0.0.2
 

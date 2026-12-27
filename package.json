@@ -38,6 +38,10 @@
     "./route": {
       "types": "./dist/route.d.mts",
       "default": "./dist/route.mjs"
+    },
+    "./marks": {
+      "types": "./dist/marks.d.mts",
+      "default": "./dist/marks.mjs"
     }
   },
   "peerDependencies": {

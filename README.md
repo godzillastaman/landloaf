@@ -37,7 +37,7 @@ The size follows `--cells`, not the area. Measured on a 7 km area (Copernicus GL
 | 192 | 193×193 | 122.3 KB | 37.0 KB |
 | 256 | 257×257 | 216.3 KB | 62.2 KB |
 
-A few KB needs about 48 cells. The default gives tens of KB. Binary packing or delta coding saved only 5–15% in a test, so the file stays plain JSON.
+GLO-30 has a point about every 30 m, so more cells than the width in metres divided by 30 add size, not detail ([compared up close](https://github.com/godzillastaman/landloaf/blob/main/docs/close-up.md)). A few KB needs about 48 cells. The default gives tens of KB. Binary packing or delta coding saved only 5–15% in a test, so the file stays plain JSON.
 
 ## Where the heights come from
 
@@ -165,7 +165,7 @@ To try it: `npm run demo` writes `demo/dist/index.html`, one file with six baked
 
 ## Route
 
-`landloaf/route` draws roads and paths on the terrain, coloured by height. Call it once for each one.
+`landloaf/route` draws roads and paths on the terrain, coloured by height. Call it once for each one, or draw a whole file with `addRoutes`.
 
 ```ts
 import { addRoute } from 'landloaf/route';
@@ -186,10 +186,76 @@ const route = addRoute(viewer.terrain, geojson, { style: 'casing' });
 | `colors` | the theme's `route` | From the lowest point to the highest |
 | `edge` | black pearl | `false`, or `{ color, finish: 'pearl' \| 'matte' }` |
 | `closed` | if the ends meet | Whether it is a loop |
-| `onTop` | `true` | Keep the route in front of the hills |
+| `ends` | `false` | `true` or `{ color }` puts a bar across the start and the end |
+| `widthPx` | none | For `style: 'line'`: the width in CSS pixels, the same at any distance |
+| `effect` | none | Movement, see below |
+| `onTop` | `true` | Keep the route in front of the hills. With `false` hills hide it, and it is lifted clear of the slope beside it. One `true` on a terrain counts for all its routes |
 | `smoothing` | `4` | Points added between each pair |
 
-`route.setDraw(0…1)` draws it from the start, `route.setLight(0…1)` puts a light at a height, `route.recolor()` follows a new theme.
+`route.setDraw(0…1)` draws it from the start, `route.setLight(0…1)` puts a light at a height, `route.recolor()` follows a new theme. Routes keep the heights they were drawn with, so draw them again after changing `exaggeration`.
+
+### Movement
+
+```ts
+addRoute(viewer.terrain, geojson, { effect: 'comet' });
+route.setEffect({ type: 'flow', color: '#7dd3fc', speed: 2 });
+route.setEffect(null);
+```
+
+`flow` lights run along the route, `comet` one light with a tail, `pulse` all of it brightens and dims, `climb` a light goes from the lowest point to the highest, `draw` the route appears once from its start, `dot` a point travels along it.
+
+They run while your scene is being drawn; there is nothing to call. For people who ask their system for less motion (`prefers-reduced-motion`) the route stays still. `route.setTime(seconds)` holds a moment, for recording.
+
+To make your own, `route.ribbon(width)` gives a plain ribbon with `uv` (along, across) for any material, and `route.pointAt(0…1)`, `route.points`, `route.highest` and `route.lowest` give places on it.
+
+### Many roads at once
+
+```ts
+import { addRoutes } from 'landloaf/route';
+
+const roads = addRoutes(viewer.terrain, featureCollection, {
+  style: 'casing',
+  width: 1.2,
+  rules: [
+    { where: { name: 'Main Street' }, glow: 'rise', glowStrength: 1.8 },
+    { where: { ref: ['36', '198'] }, colors: ['#94a3b8'] },
+    { where: (p) => p.kind === 'track', hidden: true },
+  ],
+});
+roads.setEffect('comet', { name: 'Main Street' });
+roads.update({ width: 2 });
+roads.dispose();
+```
+
+The options are for every road; a rule changes them for the roads whose `properties` match. No road glows unless you say so. Roads are cut at the sides of the block.
+
+### Roads and circuits from OpenStreetMap
+
+```sh
+npx landloaf route --way 43598473 --direction counterclockwise --out course.geojson
+```
+
+Give the ids of the ways, with commas, in any order (click a road on openstreetmap.org to see its id). They are joined into one line, and a circuit is closed. If they do not meet, the command says where and stops. `--direction` is `forward` (as the first way), `reverse`, or for a loop `clockwise` or `counterclockwise`.
+
+The data is **© OpenStreetMap contributors**, under the [ODbL](https://www.openstreetmap.org/copyright). Wherever you show the line you must show that notice with the link. It is also in the file, as `properties.attribution` and `properties.licenseUrl`. The page that shows the line sends no requests; only the command does (to the public Overpass server).
+
+## Marks
+
+`landloaf/marks` puts dots, numbers and bubbles on the terrain. They stay at their place when the view turns.
+
+```ts
+import { addMarks } from 'landloaf/marks';
+
+const marks = addMarks(viewer, [
+  { lat: 38.6974, lon: 141.1351, text: 'Naganuma' },
+  { route, at: 0.25, kind: 'number', text: 1 },
+  { route, at: 'highest', text: 'Highest' },
+  { route, at: 'lowest', kind: 'dot' },
+]);
+marks.dispose();
+```
+
+The words are HTML. Restyle them with `.landloaf-dot`, `.landloaf-number`, `.landloaf-bubble` or your own `className`, or pass an `element`. With your own scene, pass `{ terrain, renderer, scene, camera }` instead of the viewer; the canvas must be in the page. Marks are drawn over the hills.
 
 ## Where it does not work
 

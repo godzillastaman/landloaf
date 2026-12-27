@@ -98,3 +98,44 @@ export function fractions(points: readonly Vec3[], closed: boolean): number[] {
   const total = run[run.length - 1] + (closed ? Math.hypot(points[0][0] - last[0], points[0][2] - last[2]) : 0);
   return run.map((d) => d / (total || 1));
 }
+
+/** The parts of a line inside the block, cut at its sides. Heights are kept, also at the cuts. */
+export function clipToBlock(points: readonly RoutePoint[], halfWidth: number, halfDepth: number): RoutePoint[][] {
+  const pieces: RoutePoint[][] = [];
+  let piece: RoutePoint[] = [];
+  const close = (): void => {
+    if (piece.length > 1) pieces.push(piece);
+    piece = [];
+  };
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = points[i]!;
+    const b = points[i + 1]!;
+    // Liang-Barsky: the share of the stretch that is inside
+    let [from, to] = [0, 1];
+    for (const [start, delta, half] of [[a.x, b.x - a.x, halfWidth], [a.z, b.z - a.z, halfDepth]] as const) {
+      if (delta === 0) {
+        if (Math.abs(start) > half) to = -1;
+        continue;
+      }
+      const [t1, t2] = [(-half - start) / delta, (half - start) / delta];
+      from = Math.max(from, Math.min(t1, t2));
+      to = Math.min(to, Math.max(t1, t2));
+    }
+    if (from > to) {
+      close();
+      continue;
+    }
+    const at = (t: number): RoutePoint => {
+      if (t === 0) return a;
+      if (t === 1) return b;
+      const p = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
+      return a.heightM === undefined || b.heightM === undefined ? p : { ...p, heightM: a.heightM + (b.heightM - a.heightM) * t };
+    };
+    if (from > 0) close();
+    if (piece.length === 0) piece.push(at(from));
+    piece.push(at(to));
+    if (to < 1) close();
+  }
+  close();
+  return pieces;
+}
