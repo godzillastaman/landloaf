@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.0.3
+
+The default picture changes: the sides of the block, and the colour of flat water and its shore. Away from the water, the ground, its shading and its contour lines are drawn as before.
 
 ### Added
 
@@ -10,7 +12,8 @@
 
 ### Changed
 
-- The sides of the block are tinted glass that shows the far wall, and flat water is painted on the ground, so land and sea no longer flicker.
+- The sides of the block are tinted glass that shows the far wall, with a thin bright line along the bottom and the corners. They were one solid colour.
+- Flat water (a lake, or the sea) is painted on the ground, so land and water no longer flicker. With the same theme its colour is different from 0.0.2, it gets paler at a low angle, and the shore has a thin bright line.
 
 ### Fixed
 
