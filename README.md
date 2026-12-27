@@ -106,7 +106,7 @@ All optional. They work with `mountTerrain` and `createTerrain`, and `handle.upd
 | `color` | `true` | Colour the ground by height |
 | `contours` | `true` | `false`, or `{ stepM, maxLevels, baseM, floorM, ceilM }` |
 | `water` | from the file, else none (`mountTerrain`: `'auto'`) | `'auto'`, a level in metres, or `false` |
-| `waterStyle` | `'flat'` | `'resin'` closes the sides of the water down to a real sea floor |
+| `waterStyle` | `'flat'` | `'flat'` is glossy, `'plain'` is one even tint, `'resin'` also closes the sides of the water down to a real sea floor |
 | `waterExtent` | chosen for you | `'lake'`, `'sea'` or `'below'` |
 | `exaggeration` | from the file | Vertical exaggeration |
 | `sun` | `{ azimuth: 315, altitude: 45 }` | Where the light comes from, in degrees. Azimuth is clockwise from north, as in GDAL's hillshade |

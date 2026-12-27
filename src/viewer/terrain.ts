@@ -49,11 +49,12 @@ export interface TerrainOptions extends PlacementOptions {
    */
   waterExtent?: 'lake' | 'sea' | 'below';
   /**
-   * `'flat'` (default) draws the water as one clear sheet. `'resin'` also closes its sides down
+   * `'flat'` (default) draws the water as one glossy sheet, paler at a low angle. `'plain'` is one
+   * even tint, without the gloss or the bright shore. `'resin'` is `'flat'` that also closes its sides down
    * to the ground, so a sea with a real floor looks like a poured block. Lakes and the flat sea
    * of GLO-30 have no depth in the data, so they get no sides.
    */
-  waterStyle?: 'flat' | 'resin';
+  waterStyle?: 'flat' | 'plain' | 'resin';
   /**
    * Height in metres where the sides end, such as 0 for sea level. Never higher than
    * `baseThickness` under the lowest point. Default: the file's `hints.baseM`, if any.
@@ -309,7 +310,7 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       'uAbove', 'uAboveAt', 'uBelow', 'uBelowAt', 'uGround', 'uLine', 'uLineMode', 'uTint', 'uBase', 'uDomain',
       'uLevel', 'uWaterOn', 'uLake', 'uLines', 'uStep', 'uOffset', 'uFloor', 'uCeil', 'uPixelRatio', 'uLineWidth',
       'uMajorWidth', 'uLineOpacity', 'uMajorOpacity', 'uMajorEvery', 'uShadeMin', 'uShadeMax', 'uShadow', 'uBg',
-      'uAppear', 'uMinM', 'uSpanM', 'uWater',
+      'uAppear', 'uMinM', 'uSpanM', 'uWater', 'uPlain',
     ])
       uniforms[name] = { value: 0 };
     const material = track(
@@ -445,6 +446,7 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
           uniforms: {
             ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
             uColor: { value: new THREE.Color() },
+            uPlain: { value: 0 },
             uLightDir: { value: new THREE.Vector3() },
           },
           polygonOffset: true,
@@ -573,6 +575,7 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
       uShadow: material.uniforms.uShadowMap.value ? theme.lineShadow : 0,
       uBg: background,
       uWater: toColor(theme.water),
+      uPlain: opts.waterStyle === 'plain' ? 1 : 0,
       uAppear: appear,
       uMinM: surface.minM,
       uSpanM: Math.max(surface.maxM - surface.minM, 0.1),
@@ -626,6 +629,7 @@ export function createTerrain(source: BakedTerrain | HeightGrid, options: Terrai
 
     water.visible = waterM !== null && !built.lake;
     if (waterM !== null) {
+      water.material.uniforms.uPlain.value = opts.waterStyle === 'plain' ? 1 : 0;
       (water.material.uniforms.uColor.value as THREE.Color).copy(toColor(theme.water));
       (water.material.uniforms.uLightDir.value as THREE.Vector3).set(...sunDirection(opts.sun));
       // lift a hair so a flat lake at exactly this height does not flicker against it

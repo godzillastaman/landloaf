@@ -28,6 +28,7 @@ void main() {
 `;
 
 export const FRAGMENT = /* glsl */ `
+#define PLAIN_WATER 0.4
 #define MAX_STOPS ${MAX_STOPS}
 uniform vec3 uAbove[MAX_STOPS];
 uniform float uAboveAt[MAX_STOPS];
@@ -61,6 +62,7 @@ uniform vec3 uLightDir;
 uniform sampler2D uShadowMap;
 uniform vec3 uBg;
 uniform vec3 uWater;
+uniform float uPlain;
 varying vec3 vWorld;
 uniform float uAppear;
 uniform float uMinM;
@@ -115,8 +117,8 @@ void main() {
   line *= clamp((uAppear * 1.15 - level) * 8.0, 0.0, 1.0);
   color = mix(uBg, color, clamp(uAppear * 1.6, 0.0, 1.0));
   vec3 lineColor = uLineMode == 0 ? uLine : uLineMode == 1 ? tone : color * 0.07;
-  color = mix(color, lineColor, line * mix(uLineOpacity, uMajorOpacity, major) * (under ? 0.5 : 1.0) * (1.0 - water));
-  if (water > 0.0) {
+  color = mix(color, lineColor, line * mix(uLineOpacity, uMajorOpacity, major) * (under ? 0.5 : 1.0) * (1.0 - water * (1.0 - uPlain)));
+  if (water > 0.0 && uPlain < 0.5) {
     vec3 V = normalize(cameraPosition - vWorld);
     float edge = pow(1.0 - clamp(V.y, 0.0, 1.0), 3.0);
     float glint = pow(max(dot(reflect(-V, vec3(0.0, 1.0, 0.0)), normalize(uLightDir)), 0.0), 24.0);
@@ -129,6 +131,9 @@ void main() {
   }
   gl_FragColor = vec4(color, 1.0);
   #include <colorspace_fragment>
+  // one even tint, mixed on the final colours as a transparent sheet would be
+  if (uPlain > 0.5)
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, linearToOutputTexel(vec4(uWater, 1.0)).rgb, PLAIN_WATER * water * clamp(uAppear * 1.6, 0.0, 1.0));
   #include <fog_fragment>
 }
 `;
@@ -146,7 +151,9 @@ void main() {
 
 /** Clear when seen from above, brighter and denser at a low angle, with a soft glint. */
 export const WATER_FRAGMENT = /* glsl */ `
+#define PLAIN_WATER 0.4
 uniform vec3 uColor;
+uniform float uPlain;
 uniform vec3 uLightDir;
 varying vec3 vWorld;
 #include <fog_pars_fragment>
@@ -157,7 +164,7 @@ void main() {
   vec3 R = reflect(-V, vec3(0.0, 1.0, 0.0));
   float glint = pow(max(dot(R, normalize(uLightDir)), 0.0), 24.0);
   vec3 color = mix(uColor, vec3(1.0), 0.45 * edge) + vec3(0.35 * glint);
-  gl_FragColor = vec4(color, 0.24 + 0.4 * edge + 0.2 * glint);
+  gl_FragColor = uPlain > 0.5 ? vec4(uColor, PLAIN_WATER) : vec4(color, 0.24 + 0.4 * edge + 0.2 * glint);
   #include <colorspace_fragment>
   #include <fog_fragment>
 }
