@@ -7,7 +7,7 @@ const TILE = 256;
 
 export const TERRAIN_TILES_ATTRIBUTION =
   'Terrain Tiles (Mapzen) on AWS. ArcticDEM (DigitalGlobe, Inc. imagery, NSF awards 1043681, 1559691, 1542736). ' +
-  '© offene Daten Österreichs – DGM Österreich. Contains information licensed under the Open Government Licence – Canada. ' +
+  '© Commonwealth of Australia (Geoscience Australia) 2017. © offene Daten Österreichs – DGM Österreich. Contains information licensed under the Open Government Licence – Canada. ' +
   'Produced using Copernicus data and information funded by the European Union - EU-DEM layers. ETOPO1: DOC/NOAA/NESDIS/NCEI. ' +
   'INEGI, Continental relief, 2016. © Land Information New Zealand. © Kartverket. © Environment Agency 2015. ' +
   '3DEP, SRTM and GMTED2010 data courtesy of the U.S. Geological Survey.';

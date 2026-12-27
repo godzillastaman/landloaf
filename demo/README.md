@@ -12,3 +12,10 @@ The six files in `data/` were made with the CLI:
     landloaf --bounds 9,138,26,152     --cells 128 --name mariana
 
 `geology` was then added to the other five with `fetchGeology(bounds, createHttp())`.
+
+The roads and the circuit are from OpenStreetMap (© OpenStreetMap contributors, ODbL):
+
+    landloaf route --way 43598473 --direction counterclockwise --out phillip-island-circuit.geojson
+    landloaf route --way 421576631,421576630,67200606,723298889 --out naganuma-road-1.geojson
+    landloaf route --way 104675795,614591763,614591764,1131096649,1131096650,1131096672,1131096671 --out naganuma-road-36.geojson
+    landloaf route --way 104514610,614828972 --out naganuma-road-198.geojson

@@ -1,4 +1,6 @@
 import { THEMES, mountTerrain, type BakedTerrain, type ThemeId, type Viewer } from '../src/viewer/index.js';
+import { type Mark, type MarksHandle, addMarks } from '../src/marks/index.js';
+import { type RouteCollection, type RouteEffectType, type RoutesHandle, addRoutes } from '../src/route/index.js';
 
 interface Place {
   id: string;
@@ -8,10 +10,18 @@ interface Place {
   jsonKB: number;
   gzipKB: number;
   data: BakedTerrain;
+  /** Roads from OpenStreetMap, drawn on the terrain. */
+  roads?: RouteCollection;
+  /** A circuit: numbers on the way round and a start line. */
+  loop?: boolean;
+  /** The road number that glows. */
+  glow?: string;
 }
 
 const VIEWS = { all: 'All', terrain: 'Terrain', lines: 'Contours', color: 'Colour' } as const;
 type ViewId = keyof typeof VIEWS;
+const EFFECTS = { none: 'Still', flow: 'Flow', comet: 'Comet', pulse: 'Pulse', climb: 'Climb', draw: 'Draw', dot: 'Dot' } as const;
+type EffectId = keyof typeof EFFECTS;
 
 const places: Place[] = JSON.parse(document.getElementById('data')!.textContent!);
 const stage = document.getElementById('stage')!;
@@ -23,10 +33,15 @@ const state = {
   view: ((params.get('view') as ViewId | null) ?? 'all') as ViewId,
   water: params.get('water') !== '0',
   rotate: params.get('rotate') === '1',
+  roads: params.get('roads') !== '0',
+  marks: params.get('marks') !== '0',
+  effect: ((params.get('effect') as EffectId | null) ?? 'comet') as EffectId,
   exaggeration: params.has('ex') ? Number(params.get('ex')) : null,
 };
 
 let viewer: Viewer | null = null;
+let roads: RoutesHandle | null = null;
+let marks: MarksHandle | null = null;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -66,6 +81,10 @@ const slider = document.getElementById('ex') as HTMLInputElement;
 const exValue = document.getElementById('ex-value')!;
 const waterBtn = document.getElementById('water') as HTMLButtonElement;
 const rotateBtn = document.getElementById('rotate') as HTMLButtonElement;
+const roadsBtn = document.getElementById('roads') as HTMLButtonElement;
+const marksBtn = document.getElementById('marks') as HTMLButtonElement;
+const roadBar = document.getElementById('road-bar')!;
+const osm = document.getElementById('osm')!;
 
 function currentTheme(): ThemeId {
   return state.theme ?? state.place.theme;
@@ -91,7 +110,8 @@ function describe(p: Place, v: Viewer): void {
   ];
   if (v.terrain.autoWaterLevelM !== null) parts.push(`water at ${v.terrain.autoWaterLevelM.toFixed(0)} m`);
   facts.textContent = parts.join(' · ');
-  credits.textContent = `${t.source.label}. ${t.source.attribution}` + (t.geology ? ` ${t.geology.attribution}` : '');
+  credits.textContent = `${t.source.label}. ${t.source.attribution}` + (t.geology ? ` ${t.geology.attribution}` : '') + (p.roads ? ' Roads: © OpenStreetMap contributors, ODbL (openstreetmap.org/copyright).' : '');
+  osm.hidden = !p.roads || !state.roads;
 }
 
 /** The words and buttons follow the picture, so a light theme stays readable. */
@@ -101,7 +121,42 @@ function paintPage(v: Viewer): void {
   document.documentElement.toggleAttribute('data-light', 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.2);
 }
 
+/** The roads and marks of the place. Marks sit on the roads, so they go together. */
+function drawRoads(): void {
+  marks?.dispose();
+  roads?.dispose();
+  marks = roads = null;
+  const { place } = state;
+  roadBar.hidden = !place.roads;
+  osm.hidden = !place.roads || !state.roads;
+  if (!viewer || !place.roads || !state.roads) return;
+  roads = addRoutes(viewer.terrain, place.roads, {
+    style: place.loop ? 'raised' : 'casing',
+    width: place.loop ? 1.8 : 1.2,
+    ends: place.loop ?? false,
+    ...(place.loop ? { glow: 'curtain' as const } : {}),
+    rules: place.glow ? [{ where: { ref: place.glow }, glow: 'rise', order: 1 }] : [],
+  });
+  setEffect();
+  if (!state.marks) return;
+  const list: Mark[] = place.loop
+    ? roads.routes.flatMap(({ route }): Mark[] => [
+        ...[0.2, 0.4, 0.6, 0.8].map((at, i): Mark => ({ route, at, kind: 'number', text: i + 1 })),
+        { route, at: 'highest', text: 'Highest' },
+        { route, at: 'lowest', text: 'Lowest' },
+      ])
+    : roads.routes.map(({ properties, route }) => ({ route, at: 0.5, text: `Road ${String(properties.ref)}` }));
+  marks = addMarks(viewer, list);
+}
+
+function setEffect(): void {
+  roads?.setEffect(state.effect === 'none' ? null : (state.effect as RouteEffectType), state.place.glow ? { ref: state.place.glow } : undefined);
+}
+
 function mount(): void {
+  marks?.dispose();
+  roads?.dispose();
+  marks = roads = null;
   viewer?.dispose();
   const p = state.place;
   const { color, contours } = applyView();
@@ -123,6 +178,7 @@ function mount(): void {
   waterBtn.title = hasWater ? '' : 'No water found in this area';
   waterBtn.setAttribute('aria-pressed', String(hasWater && state.water));
   rotateBtn.setAttribute('aria-pressed', String(state.rotate));
+  drawRoads();
 }
 
 function update(): void {
@@ -134,6 +190,7 @@ function update(): void {
     contours,
     water: state.water ? (state.place.data.hints.water ?? 'auto') : false,
   });
+  roads?.recolor();
   paintPage(viewer);
 }
 
@@ -174,6 +231,25 @@ waterBtn.onclick = () => {
   waterBtn.setAttribute('aria-pressed', String(state.water && !waterBtn.disabled));
   update();
 };
+const refreshEffects = buttons(
+  document.getElementById('effects')!,
+  Object.entries(EFFECTS) as [EffectId, string][],
+  () => state.effect,
+  (id) => {
+    state.effect = id;
+    setEffect();
+  },
+);
+roadsBtn.onclick = () => {
+  state.roads = !state.roads;
+  roadsBtn.setAttribute('aria-pressed', String(state.roads));
+  drawRoads();
+};
+marksBtn.onclick = () => {
+  state.marks = !state.marks;
+  marksBtn.setAttribute('aria-pressed', String(state.marks));
+  drawRoads();
+};
 rotateBtn.onclick = () => {
   state.rotate = !state.rotate;
   if (viewer) viewer.controls.autoRotate = state.rotate;
@@ -183,6 +259,8 @@ slider.oninput = () => {
   state.exaggeration = Number(slider.value);
   exValue.textContent = `×${state.exaggeration}`;
   viewer?.terrain.update({ exaggeration: state.exaggeration });
+  // the roads and marks stand on the old heights
+  drawRoads();
 };
 
 // the buttons sit under the picture, never on it
@@ -193,10 +271,20 @@ mount();
 refreshPlaces();
 refreshViews();
 refreshThemes();
+refreshEffects();
 
 // For automated screenshots.
 (window as unknown as { __demo: unknown }).__demo = {
   ready: true,
+  get viewer() {
+    return viewer;
+  },
+  get roads() {
+    return roads;
+  },
+  get marks() {
+    return marks;
+  },
   set(patch: { place?: string; theme?: ThemeId; view?: ViewId; water?: boolean; ex?: number }) {
     if (patch.place) state.place = places.find((p) => p.id === patch.place) ?? state.place;
     if (patch.theme) state.theme = patch.theme;

@@ -12,6 +12,12 @@ varying vec2 vSide;
 varying vec3 vWorld;
 varying float vViewZ;
 varying vec2 vDepth;
+#ifdef PIXELS
+// a line of the same width on screen at any distance
+attribute vec3 ahead;
+uniform float uHalfPx;
+uniform vec2 uViewport;
+#endif
 #include <fog_pars_vertex>
 void main() {
   vTint = tint;
@@ -22,6 +28,12 @@ void main() {
   vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
   vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mvPosition;
+#ifdef PIXELS
+  vec4 next = projectionMatrix * modelViewMatrix * vec4(position + ahead * 0.05, 1.0);
+  vec2 way = (next.xy / next.w - gl_Position.xy / gl_Position.w) * uViewport;
+  vec2 across2 = length(way) > 0.0 ? normalize(vec2(-way.y, way.x)) : vec2(0.0, 1.0);
+  gl_Position.xy += across2 * across * uHalfPx * 2.0 / uViewport * gl_Position.w;
+#endif
   vViewZ = mvPosition.z;
   vDepth = vec2(projectionMatrix[2][2], projectionMatrix[3][2]);
   #include <fog_vertex>
@@ -45,6 +57,14 @@ uniform float uGloss;
 // above 0 on the face of a band: where routes meet, the pixel nearest to a centre line wins
 uniform float uMerge;
 uniform float uOrder;
+// 1 flow, 2 comet, 3 pulse, 4 climb; drawing and the dot are done outside
+uniform int uEffect;
+uniform vec3 uEffectColor;
+uniform float uTime;
+uniform float uLoop;
+uniform float uLit;
+// the lowest height of this route, and its range
+uniform vec2 uRise;
 varying float vViewZ;
 varying vec2 vDepth;
 varying vec3 vTint;
@@ -92,6 +112,24 @@ void main() {
     float d = (vRise - uLight) / 0.09;
     color += (vTint + vec3(0.08)) * exp(-d * d);
   }
+  float pass = 0.0;
+  if (uEffect == 1) {
+    pass = pow(0.5 + 0.5 * cos(6.2832 * (vAlong * max(1.0, floor(uRepeat / 4.0)) - uTime * 0.7)), 5.0);
+  } else if (uEffect == 2) {
+    const float TAIL = 0.22;
+    float trip = uTime / 6.0;
+    float behind = uLoop > 0.5 ? fract(trip - vAlong) : fract(trip / (1.0 + TAIL)) * (1.0 + TAIL) - vAlong;
+    if (behind >= 0.0 && behind < TAIL) pass = pow(1.0 - behind / TAIL, 2.0);
+  } else if (uEffect == 3) {
+    pass = 0.3 - 0.3 * cos(3.1416 * uTime);
+  } else if (uEffect == 4) {
+    float at = fract(uTime / 3.0) * 1.4 - 0.2;
+    float away = ((vRise - uRise.x) / uRise.y - at) / 0.1;
+    pass = exp(-away * away);
+  }
+  pass *= uLit;
+  color = mix(color, uEffectColor, 0.85 * pass);
+  if (uMode == 2) alpha = min(1.0, alpha * (1.0 + pass));
   gl_FragDepth = gl_FragCoord.z;
   if (uMerge > 0.0) {
     // pull the face towards the camera, more near its centre: a union of the bands, over every edge

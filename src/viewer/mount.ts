@@ -17,6 +17,7 @@ const FIT_MARGIN = 1.05;
 
 export interface Viewer {
   terrain: TerrainHandle;
+  scene: THREE.Scene;
   renderer: THREE.WebGLRenderer;
   camera: THREE.PerspectiveCamera;
   controls: OrbitControls;
@@ -97,6 +98,7 @@ export function mountTerrain(container: HTMLElement, terrain: BakedTerrain, opti
 
   return {
     terrain: handle,
+    scene,
     renderer,
     camera,
     controls,

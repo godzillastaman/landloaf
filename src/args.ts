@@ -16,6 +16,8 @@ export interface CliPlan {
 
 export const HELP = `landloaf: bake a real place into a small 3D terrain file.
 
+To write a road or a circuit from OpenStreetMap instead: landloaf route --help
+
 Pick the area one of two ways:
   --bounds S,W,N,E            south,west,north,east in degrees
   --center LAT,LON --size 7km a square around a point (use m or km; a bare number is refused)
