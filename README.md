@@ -182,7 +182,7 @@ const route = addRoute(viewer.terrain, geojson, { style: 'casing' });
 | `glowStrength` | `1` | 0 off, 1 the usual, 1.8 strong. `route.setGlowStrength()` changes it |
 | `heightRange` | the area's | `[minM, maxM]` for the first and last colour |
 | `order` | `0` | Routes with the same number merge where they cross; a higher one is drawn over |
-| `width` | `1.8` | Width of the band, in scene units |
+| `width` | `1.8` | Width of the band, in scene units. `'auto'` makes it narrower, down to 0.6, for a long road with many bends; `route.width` tells you what it picked. `addRoutes` picks one width for all its `'auto'` roads |
 | `colors` | the theme's `route` | From the lowest point to the highest |
 | `edge` | black pearl | `false`, or `{ color, finish: 'pearl' \| 'matte' }` |
 | `closed` | if the ends meet | Whether it is a loop |
