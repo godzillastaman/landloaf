@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+### Added
+
+- `width: 'auto'` on a route: a narrower band for a long road with many bends, so they do not run together. The default is still 1.8.
+- `route.width`: the width of the band.
+
 ## 0.3.0
 
 The default picture changes: the sides of the block, and the colour of flat water and its shore. Away from the water, the ground, its shading and its contour lines are drawn as before.

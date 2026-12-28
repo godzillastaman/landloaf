@@ -2,6 +2,7 @@
 import type { TerrainHandle } from '../viewer/terrain.js';
 import { type Position, type RoutePoint, clipToBlock } from './path.js';
 import { type RouteEffect, type RouteEffectType, type RouteHandle, type RouteOptions, addRoute, together } from './route.js';
+import { autoWidth } from './width.js';
 
 type Properties = Record<string, unknown>;
 
@@ -64,6 +65,7 @@ export function addRoutes(terrain: TerrainHandle, data: RouteCollection, options
   const draw = (): void => {
     const { rules = [], ...common } = current;
     const { width, depth } = terrain.size;
+    const pieces: { properties: Properties; index: number; piece: RoutePoint[]; own: RouteOptions }[] = [];
     features.forEach((feature, index) => {
       const properties = (feature.properties ?? {}) as Properties;
       let own: RouteOptions = common;
@@ -79,9 +81,15 @@ export function addRoutes(terrain: TerrainHandle, data: RouteCollection, options
           const { x, z } = terrain.project(lat!, lon!);
           return heightM === undefined ? { x, z } : { x, z, heightM };
         });
-        for (const piece of clipToBlock(points, width / 2, depth / 2)) drawn.push({ properties, index, route: addRoute(terrain, piece, own) });
+        for (const piece of clipToBlock(points, width / 2, depth / 2)) pieces.push({ properties, index, piece, own });
       }
     });
+    // one width for every road that asks for 'auto', so a map does not mix thick and thin by chance
+    const auto = pieces.filter(({ own }) => own.width === 'auto');
+    const shared = auto.length > 0 ? autoWidth(auto.map(({ piece }) => ({ points: piece }))) : undefined;
+    for (const { properties, index, piece, own } of pieces) {
+      drawn.push({ properties, index, route: addRoute(terrain, piece, own.width === 'auto' ? { ...own, width: shared! } : own) });
+    }
   };
   const clear = (): void => {
     for (const { route } of drawn) route.dispose();

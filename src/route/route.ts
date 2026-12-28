@@ -7,6 +7,7 @@ import { type ColorValue, type ThemeStop, ROUTE_STOPS } from '../viewer/themes.j
 import { mixVivid } from './color.js';
 import { type RouteGeoJSON, type RoutePoint, type Vec3, asLoop, coordinatesOf, fractions, leftOf, smooth } from './path.js';
 import { FRAGMENT, VERTEX } from './shader.js';
+import { STANDARD_WIDTH, autoWidth } from './width.js';
 
 /**
  * `raised` a lifted band with a dark edge, `flat` a glossy band on the ground, `casing` a band with a
@@ -54,8 +55,11 @@ export interface RouteOptions {
   heightRange?: readonly [number, number];
   /** Is it a loop? Default: yes when the last point repeats the first. */
   closed?: boolean;
-  /** Width of the coloured band in scene units (the area is 100 wide). Default 1.8. */
-  width?: number;
+  /**
+   * Width of the coloured band in scene units (the area is 100 wide). Default 1.8. `'auto'` makes the
+   * band narrower, down to 0.6, when the road winds so much that its bends would run together.
+   */
+  width?: number | 'auto';
   /** Colours from the lowest point to the highest. Default: the theme's `route`, else blue, amber, red. */
   colors?: readonly ColorValue[] | readonly ThemeStop[];
   /** The dark edge beside the band. `false` leaves it out. Default: black pearl. */
@@ -82,6 +86,8 @@ export interface RouteHandle {
   /** The middle of the route in the terrain's space, smoothed: `[x, y, z]` each. */
   readonly points: readonly (readonly [number, number, number])[];
   readonly closed: boolean;
+  /** The width of the band, also when `'auto'` picked it. */
+  readonly width: number;
   /** The place at a share of the way, 0 (start) to 1 (end). */
   pointAt(along: number): THREE.Vector3;
   /** Where the lowest and the highest point are, as a share of the way. */
@@ -180,9 +186,10 @@ export function addRoute(terrain: TerrainHandle, route: RouteGeoJSON | readonly 
   const n = line.length;
   const left = leftOf(line, closed);
   const onTop = options.onTop ?? true;
+  const width = options.width === 'auto' ? autoWidth([{ points: stops, closed }]) : (options.width ?? STANDARD_WIDTH);
   if (!onTop && stops.every((p) => p.y === undefined)) {
     // hills may hide this road, so the slope beside it must not cover its edge: lift it over the ground it spans
-    const half = (1.7 * (options.width ?? 1.8)) / 1.8;
+    const half = (1.7 * width) / STANDARD_WIDTH;
     const over = line.map((p, i) => {
       const next = line[i + 1 < n ? i + 1 : closed ? 0 : i]!;
       const [l, m] = [left[i]!, left[i + 1 < n ? i + 1 : closed ? 0 : i]!];
@@ -212,7 +219,7 @@ export function addRoute(terrain: TerrainHandle, route: RouteGeoJSON | readonly 
   const style = options.style ?? 'raised';
   const glow = options.glow ?? 'none';
   // the cross-section was drawn for a band 1.8 wide
-  const scale = (options.width ?? 1.8) / 1.8;
+  const scale = width / STANDARD_WIDTH;
 
   const lowestAt = line.reduce((best, p, i) => (p[1] < line[best]![1] ? i : best), 0);
   const highestAt = line.reduce((best, p, i) => (p[1] > line[best]![1] ? i : best), 0);
@@ -582,10 +589,11 @@ export function addRoute(terrain: TerrainHandle, route: RouteGeoJSON | readonly 
     },
     points: line,
     closed,
+    width,
     pointAt,
     lowest: run[lowestAt]!,
     highest: run[highestAt]!,
-    ribbon(width = options.width ?? 1.8, lift = 0.5) {
+    ribbon(ribbonWidth = width, lift = 0.5) {
       const count = closed ? n + 1 : n;
       const positions = new Float32Array(count * 6);
       const uv = new Float32Array(count * 4);
@@ -593,7 +601,7 @@ export function addRoute(terrain: TerrainHandle, route: RouteGeoJSON | readonly 
       for (let k = 0; k < count; k++) {
         const [x, y, z] = line[k % n]!;
         const [lx, lz] = left[k % n]!;
-        const half = width / 2;
+        const half = ribbonWidth / 2;
         positions.set([x + lx * half, y + lift, z + lz * half, x - lx * half, y + lift, z - lz * half], k * 6);
         uv.set([k === n ? 1 : run[k]!, 0, k === n ? 1 : run[k]!, 1], k * 4);
         if (k + 1 < count) index.push(k * 2, k * 2 + 1, k * 2 + 2, k * 2 + 1, k * 2 + 3, k * 2 + 2);
